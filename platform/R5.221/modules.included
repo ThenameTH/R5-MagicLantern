@@ -1,0 +1,2 @@
+# Main EOS R5 firmware only. Optional R6-targeted modules are not part of
+# this 2.2.1 build and are not shipped in the card package.

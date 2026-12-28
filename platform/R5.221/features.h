@@ -1,0 +1,32 @@
+/*
+ * Feature set for the EOS R5 firmware 2.2.1 build.
+ * R6-only high-level features are disabled.
+ */
+
+#define FEATURE_VRAM_RGBA
+
+#define CONFIG_COMPOSITOR_XCM
+
+/* Use a dedicated XCM layer above Canon's GUI so menu redraws stay visible. */
+#define CONFIG_COMPOSITOR_XCM_V2
+#define CONFIG_COMPOSITOR_DEDICATED_LAYER
+#define CONFIG_COMPOSITOR_LAYER_MEMORY
+
+/* The redraw task calls XimrExe directly; CtrlSrv dispatch is not used. */
+// #define CONFIG_XIMR_IN_CTRLSRV
+
+#define FEATURE_DONT_CLICK_ME
+
+#define FEATURE_SHOW_SHUTTER_COUNT
+
+/* Some allocator information is not available yet. */
+#define FEATURE_SHOW_FREE_MEMORY
+
+#define CONFIG_TSKMON
+#define FEATURE_SHOW_TASKS
+#define FEATURE_SHOW_CPU_USAGE
+#define FEATURE_SHOW_GUI_EVENTS
+
+#undef CONFIG_CRASH_LOG
+#undef CONFIG_PROP_REQUEST_CHANGE
+#undef CONFIG_AUTOBACKUP_ROM
