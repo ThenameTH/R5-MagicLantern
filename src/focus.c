@@ -19,6 +19,11 @@
 #include "math.h"
 #include "lvinfo.h"
 
+#ifdef CONFIG_R5_221
+#include "propvalues.h"
+#include "r5diag.h"
+#endif
+
 #ifdef FEATURE_LCD_SENSOR_SHORTCUTS
 #include "lcdsensor.h"
 #endif
@@ -1226,7 +1231,158 @@ static struct menu_entry trap_focus_menu[] = {
 };
 #endif
 
+#if defined(CONFIG_R5_221) && defined(CONFIG_R5_FOCUS_STEP_TEST)
+
+static int r5_focus_step_running = 0;
+
+static int r5_focus_pos_stable(int stable_ms, int timeout_ms)
+{
+    int pos = lens_info.focus_pos;
+    int t0 = get_ms_clock();
+    int t_last = t0;
+    while (get_ms_clock() - t0 < timeout_ms)
+    {
+        if (!lv || lens_info.job_state || get_halfshutter_pressed() || gui_menu_shown())
+            return 0;
+        msleep(50);
+        int now = lens_info.focus_pos;
+        if (now != pos)
+        {
+            pos = now;
+            t_last = get_ms_clock();
+        }
+        else if (get_ms_clock() - t_last >= stable_ms)
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int r5_focus_wait_move(int old_pos, int * new_pos, int timeout_ms)
+{
+    int t0 = get_ms_clock();
+    while (get_ms_clock() - t0 < timeout_ms)
+    {
+        if (!lv || lens_info.job_state || get_halfshutter_pressed() || gui_menu_shown())
+            return 0;
+        int pos = lens_info.focus_pos;
+        if (pos != old_pos)
+        {
+            *new_pos = pos;
+            return 1;
+        }
+        msleep(50);
+    }
+    *new_pos = lens_info.focus_pos;
+    return 0;
+}
+
+static void r5_focus_step_test_work()
+{
+    if (r5_focus_step_running)
+        return;
+    r5_focus_step_running = 1;
+
+    if (gui_menu_shown())
+        gui_stop_menu();
+    for (int i = 0; i < 40 && gui_menu_shown(); i++)
+        msleep(50);
+    msleep(300);
+
+    if (!lv || is_movie_mode() || RECORDING)
+    {
+        NotifyBox(2000, "Focus test: use photo LiveView");
+        goto done;
+    }
+    if (is_manual_focus())
+    {
+        NotifyBox(2000, "Focus test: switch lens to AF");
+        goto done;
+    }
+    if (is_continuous_af())
+    {
+        NotifyBox(2000, "Focus test: use One-Shot AF");
+        goto done;
+    }
+    if (lens_info.job_state || lens_info.focus_pos == 0xFFFF)
+    {
+        NotifyBox(2000, "Focus test: no focus position");
+        goto done;
+    }
+    if (!r5_focus_pos_stable(300, 2000))
+    {
+        NotifyBox(2000, "Focus test: focus not stable");
+        goto done;
+    }
+
+    int start = lens_info.focus_pos;
+    r5diag_log("focus: test start pos=%d dist=%d status=%d",
+               start, lens_info.focus_dist, lv_focus_status);
+
+    int32_t cmd = 1;
+    int ack = prop_request_change_wait(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4, 1000);
+    int pos_near = start;
+    int moved = r5_focus_wait_move(start, &pos_near, 2000);
+    r5diag_log("focus: near ack=%d pos=%d moved=%d status=%d",
+               ack, pos_near, moved, lv_focus_status);
+    if (!moved)
+    {
+        NotifyBox(2000, "Focus test: near did not move");
+        goto done;
+    }
+    if (!r5_focus_pos_stable(300, 2000))
+    {
+        NotifyBox(2000, "Focus test: near not stable");
+        goto done;
+    }
+    pos_near = lens_info.focus_pos;
+    r5diag_log("focus: near settled pos=%d status=%d",
+               pos_near, lv_focus_status);
+
+    cmd = 0x8001;
+    ack = prop_request_change_wait(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4, 1000);
+    int pos_far = pos_near;
+    moved = r5_focus_wait_move(pos_near, &pos_far, 2000);
+    r5diag_log("focus: far ack=%d pos=%d moved=%d status=%d",
+               ack, pos_far, moved, lv_focus_status);
+    if (!moved)
+    {
+        NotifyBox(2000, "Focus test: far did not move");
+        goto done;
+    }
+    if (!r5_focus_pos_stable(300, 2000))
+    {
+        NotifyBox(2000, "Focus test: far not stable");
+        goto done;
+    }
+    pos_far = lens_info.focus_pos;
+    r5diag_log("focus: done start=%d near=%d far=%d", start, pos_near, pos_far);
+    beep();
+    NotifyBox(2000, "Focus step test done");
+
+done:
+    r5_focus_step_running = 0;
+}
+
+static MENU_SELECT_FUNC(r5_focus_step_test_action)
+{
+    run_in_separate_task(r5_focus_step_test_work, 0);
+}
+
+#endif
+
 static struct menu_entry focus_menu[] = {
+#if defined(CONFIG_R5_221) && defined(CONFIG_R5_FOCUS_STEP_TEST)
+    {
+        .name = "R5 Focus Step Test",
+        .select = r5_focus_step_test_action,
+        .icon_type = IT_ACTION,
+        .depends_on = DEP_LIVEVIEW | DEP_AUTOFOCUS | DEP_PHOTO_MODE | DEP_NOT_CONTINUOUS_AF,
+        .help = "Send one near and one far unit focus step, using focusPos feedback.",
+        .help2 = "Debug probe only: do not touch the camera or shutter while it runs.",
+    },
+#endif
     #ifdef FEATURE_FOLLOW_FOCUS
     {
         .name = "Follow Focus",

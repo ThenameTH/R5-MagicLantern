@@ -61,6 +61,11 @@
  * B-mode entry is still under study. */
 #define FEATURE_BULB_TIMER
 
+/* Safe single-step focus probe: sends exactly one near (1) and one far
+ * (0x8001) 4-byte command, using focusPos change/stability for completion.
+ * FEATURE_FOCUS_STACKING must stay off until this probe succeeds. */
+#define CONFIG_R5_FOCUS_STEP_TEST
+
 /* Read-only R5 FaceYuv RAM probe. CONFIG_FACEYUV_LV is now enabled for
  * LCD photo mode only; EVF, movie, HDMI and display-dependent geometry
  * remain unverified and fall back to the old no-image layout. */
