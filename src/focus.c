@@ -573,6 +573,36 @@ void focus_stack_run(int skip_frame)
     focus_stack( FOCUS_BRACKET_COUNT, focus_bracket_sign*focus_stack_steps_per_picture, skip_frame, focus_bracket_front, true);
 }
 
+#if defined(CONFIG_R5_221)
+static int focus_stack_trigger_pending;
+static int focus_stack_trigger_time;
+
+/* R5 fix: do not create a new task for the stack trigger. With a
+ * CFexpress card inserted, run_in_separate_task() -> task_create hangs
+ * the camera right after the menu action (Err70 or freeze). Queue the
+ * request from the menu action and run it from the existing shoot_task
+ * loop after the menu has closed and 1 s has passed. */
+void focus_stack_trigger_poll(void)
+{
+    if (!focus_stack_trigger_pending) return;
+    if (gui_menu_shown()) return;
+    if (get_ms_clock() - focus_stack_trigger_time < 1000) return;
+    focus_stack_trigger_pending = 0;
+    if (!(FOCUS_BRACKET_COUNT-1)) { beep(); return; }
+    r5diag_log("stack: trigger start");
+    focus_stack_enabled = 1;
+    focus_stack_run(0);
+    focus_stack_enabled = 0;
+}
+
+static void focus_stack_trigger_from_menu(void* priv, int delta)
+{
+    gui_stop_menu();
+    focus_stack_trigger_time = get_ms_clock();
+    focus_stack_trigger_pending = 1;
+    r5diag_log("stack: trigger queued");
+}
+#else
 static void focus_stack_trigger_from_menu_work()
 {
     if (!(FOCUS_BRACKET_COUNT-1)) { beep(); return; }
@@ -587,6 +617,7 @@ static void focus_stack_trigger_from_menu(void* priv, int delta)
 {
     run_in_separate_task(focus_stack_trigger_from_menu_work, 0);
 }
+#endif
 #endif
 
 int is_rack_focus_enabled() { return focus_task_delta ? 1 : 0; }

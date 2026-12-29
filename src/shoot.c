@@ -5666,6 +5666,9 @@ shoot_task( void* unused )
         expo_lock_step();
         #endif
         
+#if defined(CONFIG_R5_221) && defined(FEATURE_FOCUS_STACKING)
+        focus_stack_trigger_poll();
+#endif
         if (remote_shot_flag)
         {
             remote_shot(1);

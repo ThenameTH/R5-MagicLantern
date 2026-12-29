@@ -42,6 +42,9 @@ int is_focus_stack_enabled();
 
 /* private stuff (focus stacking code tigtly coupled with HDR bracketing stuff */
 void focus_stack_run(int skip_frame);
+#if defined(CONFIG_R5_221)
+void focus_stack_trigger_poll(void);
+#endif
 
 /* focus racking */
 void rack_focus_start_now( void * priv, int delta );

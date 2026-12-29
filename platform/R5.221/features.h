@@ -61,11 +61,12 @@
  * B-mode entry is still under study. */
 #define FEATURE_BULB_TIMER
 
-/* Safe single-step focus probe: sends near/far 4-byte commands, using
- * focusDist/near/far (and focusPos) change/stability for completion.
- * The probe validated that the R5 focus drive works and that near/far are
- * the real feedback (focusPos stays coarse). */
-#define CONFIG_R5_FOCUS_STEP_TEST
+/* The R5 focus step probe menu is disabled in this build. It used
+ * run_in_separate_task(), which hangs on this camera when a CFexpress
+ * card is inserted (the same path is why the stack trigger now uses
+ * focus_stack_trigger_poll in shoot_task). The probe's validated drive
+ * logic remains in lens_focus() and focus stacking. */
+// #define CONFIG_R5_FOCUS_STEP_TEST
 
 /* Focus stacking via the R5 range-feedback path in lens_focus() (near/far/
  * focus_dist; no PROP_LV_FOCUS_DONE on R5). Drive writes are not whitelisted,
