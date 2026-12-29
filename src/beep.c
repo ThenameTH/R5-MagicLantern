@@ -25,11 +25,19 @@ extern void SetAudioVolumeOut(int volume);
 #define BEEP_SHORT 0
 #define BEEP_WAV -2
 #define BEEP_CUSTOM_LEN_FREQ -3
+#define BEEP_CUSTOM_PCM -4
 
 // positive values: X beeps
 static int beep_type = 0;
 static int record_flag = 0;
 static char* record_filename = 0;
+
+#ifdef CONFIG_BEEP_SE
+/* One-shot PCM buffer owned by the caller (used for the shutter sound). */
+static int16_t *custom_pcm_buf;
+static int custom_pcm_samples;
+static int custom_pcm_rate;
+#endif
 
 static int beep_custom_duration;
 static int beep_custom_frequency;
@@ -700,6 +708,24 @@ static void generate_beep_tone(int16_t* buf, int N, int freq, int wavetype)
 
 static struct semaphore * beep_sem;
 
+#ifdef CONFIG_BEEP_SE
+/* Queue a 16-bit mono PCM buffer on the existing beep task.  The buffer
+ * must stay valid until playback has finished (fio_malloc DMA memory). */
+int beep_queue_wav_pcm(int16_t *buf, int samples, int sample_rate)
+{
+    if (!buf || samples <= 0) return 0;
+    if (sample_rate != 48000 && sample_rate != 24000) return 0;
+    if (beep_playing) return 0;
+    if (!is_safe_to_beep()) return 0;
+    custom_pcm_buf = buf;
+    custom_pcm_samples = samples;
+    custom_pcm_rate = sample_rate;
+    beep_type = BEEP_CUSTOM_PCM;
+    give_semaphore(beep_sem);
+    return 1;
+}
+#endif
+
 static void play_test_tone()
 {
     if (!is_safe_to_beep()) return;
@@ -835,7 +861,13 @@ static void beep_task()
             continue;
         }
         
-        if (beep_type == BEEP_WAV)
+        if (beep_type == BEEP_CUSTOM_PCM)
+        {
+#ifdef CONFIG_BEEP_SE
+            play_beep_ex(custom_pcm_buf, custom_pcm_samples, custom_pcm_rate);
+#endif
+        }
+        else if (beep_type == BEEP_WAV)
         {
             #ifdef FEATURE_WAV_RECORDING
             wav_playback_do();
@@ -1316,4 +1348,3 @@ void WAV_StopRecord(){};
 void beep_custom(int duration, int frequency, int wait) {}
 
 #endif
-

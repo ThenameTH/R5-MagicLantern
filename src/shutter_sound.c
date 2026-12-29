@@ -1,0 +1,271 @@
+/*
+ * Shutter sound for the EOS R5 port.
+ *
+ * Canon's speaker API (SE_BeepStart) has no distance to the shutter; a
+ * release counter property tells us when a picture was made.  The sound is
+ * a user supplied 48 kHz (or 24 kHz), mono, 16-bit PCM WAV file at
+ * ML/SOUNDS/SHUTTER.WAV, loaded once into fio_malloc DMA memory.  Playback is
+ * queued on ML's existing beep task, so no file I/O or waiting happens in
+ * the property handler.
+ */
+
+#include "dryos.h"
+#include "menu.h"
+#include "notify_box.h"
+#include "config.h"
+#include "property.h"
+#include "fio-ml.h"
+#include "mem.h"
+#include "tasks.h"
+#include "beep.h"
+#include "propvalues.h"
+#include <string.h>
+
+#define SHUTTER_SOUND_PATH      "ML/SOUNDS/SHUTTER.WAV"
+#define SHUTTER_SOUND_MAX_DATA  96000u   /* 0.5 s @ 48 kHz, mono 16-bit */
+#define SHUTTER_SOUND_MAX_FILE  400000u
+
+CONFIG_INT("sound.shutter.enabled", shutter_sound_enabled, 1);
+
+static uint8_t *shutter_pcm;             /* DMA buffer owned by this file */
+static int shutter_pcm_bytes;
+static int shutter_pcm_samples;
+static int shutter_pcm_rate;
+
+static uint32_t last_release_count;
+static int have_release_baseline;
+static int shutter_sound_triggers;
+
+extern int beep_playing;
+
+static uint16_t wav_le16(const uint8_t *p)
+{
+    return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
+}
+
+static uint32_t wav_le32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void unload_shutter_wav(void)
+{
+    if (shutter_pcm)
+        fio_free(shutter_pcm);
+    shutter_pcm = 0;
+    shutter_pcm_bytes = 0;
+    shutter_pcm_samples = 0;
+    shutter_pcm_rate = 0;
+}
+
+/* Returns 1 when a playable buffer is loaded. */
+static int load_shutter_wav(void)
+{
+    if (shutter_pcm)
+        return 1;
+
+    uint32_t file_size = 0;
+    if (FIO_GetFileSize(SHUTTER_SOUND_PATH, &file_size) != 0)
+        return 0;
+    if (file_size < 44 || file_size > SHUTTER_SOUND_MAX_FILE)
+        return 0;
+
+    int size = 0;
+    uint8_t *file = read_entire_file(SHUTTER_SOUND_PATH, &size);
+    if (!file)
+        return 0;
+
+    int ok = 0;
+    uint8_t *pcm = 0;
+    int pcm_size = 0;
+    int rate = 0;
+
+    if (size >= 44 && memcmp(file, "RIFF", 4) == 0 && memcmp(file + 8, "WAVE", 4) == 0)
+    {
+        int fmt_ok = 0;
+        int pcm_off = 0;
+        int pcm_len = 0;
+        int off = 12;
+        while (off + 8 <= size)
+        {
+            const uint8_t *chunk = file + off;
+            uint32_t chunk_size = wav_le32(chunk + 4);
+            int data_off = off + 8;
+            if (chunk_size > (uint32_t)(size - data_off))
+                chunk_size = (uint32_t)(size - data_off);
+
+            if (memcmp(chunk, "fmt ", 4) == 0 && chunk_size >= 16)
+            {
+                unsigned format = wav_le16(chunk + 8);
+                unsigned channels = wav_le16(chunk + 10);
+                unsigned sample_rate = wav_le32(chunk + 12);
+                unsigned bits = wav_le16(chunk + 22);
+                if (format == 1 && channels == 1 && bits == 16 &&
+                    (sample_rate == 48000 || sample_rate == 24000))
+                {
+                    fmt_ok = 1;
+                    rate = (int)sample_rate;
+                }
+            }
+            else if (memcmp(chunk, "data", 4) == 0)
+            {
+                pcm_off = data_off;
+                pcm_len = (int)chunk_size;
+                break;
+            }
+
+            off = data_off + (int)chunk_size;
+            if (chunk_size & 1)
+                off++;
+        }
+
+        if (fmt_ok && pcm_off && pcm_len > 0 && !(pcm_len & 1) &&
+            pcm_len <= (int)SHUTTER_SOUND_MAX_DATA)
+        {
+            uint8_t *buf = (uint8_t *)fio_malloc((size_t)pcm_len);
+            if (buf)
+            {
+                memcpy(buf, file + pcm_off, (size_t)pcm_len);
+                pcm = buf;
+                pcm_size = pcm_len;
+                ok = 1;
+            }
+        }
+    }
+
+    fio_free(file);
+    if (!ok)
+        return 0;
+
+    shutter_pcm = pcm;
+    shutter_pcm_bytes = pcm_size;
+    shutter_pcm_samples = pcm_size / 2;
+    shutter_pcm_rate = rate;
+    return 1;
+}
+
+static int shutter_sound_play(void)
+{
+    if (!shutter_pcm)
+        return 0;
+    return beep_queue_wav_pcm((int16_t *)shutter_pcm,
+                              shutter_pcm_samples, shutter_pcm_rate);
+}
+
+PROP_HANDLER(PROP_RELEASE_COUNTER)
+{
+    uint32_t total = (uint32_t)buf[0];
+
+    if (!have_release_baseline)
+    {
+        have_release_baseline = 1;
+        last_release_count = total;
+        return;
+    }
+
+    if (total < last_release_count)
+    {
+        /* counter reset (battery change, card swap, ...) */
+        last_release_count = total;
+        return;
+    }
+
+    if (total == last_release_count)
+        return;
+
+    last_release_count = total;
+    if (shutter_sound_enabled)
+    {
+        shutter_sound_triggers++;
+        shutter_sound_play();
+    }
+}
+
+static MENU_UPDATE_FUNC(shutter_sound_update)
+{
+    MENU_SET_ENABLED(shutter_sound_enabled);
+    MENU_SET_RINFO("triggers %d", shutter_sound_triggers);
+    if (!shutter_pcm)
+        MENU_SET_WARNING(MENU_WARN_NOT_WORKING,
+            "No WAV at ML/SOUNDS/SHUTTER.WAV (48 kHz mono 16-bit PCM, up to 0.5 s).");
+}
+
+static MENU_SELECT_FUNC(shutter_sound_test_fn)
+{
+    (void)priv;
+    (void)delta;
+    if (!shutter_sound_enabled)
+    {
+        NotifyBox(1500, "Shutter sound is disabled.");
+        return;
+    }
+    if (!shutter_pcm)
+        load_shutter_wav();
+    if (!shutter_pcm)
+    {
+        NotifyBox(2500, "Shutter sound: missing or unsupported WAV");
+        return;
+    }
+    if (!shutter_sound_play())
+        NotifyBox(1500, "Shutter sound: speaker busy");
+}
+
+static MENU_SELECT_FUNC(shutter_sound_reload_fn)
+{
+    (void)priv;
+    (void)delta;
+    if (beep_playing)
+    {
+        NotifyBox(1500, "Shutter sound: playback in progress");
+        return;
+    }
+    unload_shutter_wav();
+    if (load_shutter_wav())
+        NotifyBox(1500, "Shutter sound: loaded");
+    else
+        NotifyBox(2500, "Shutter sound: missing or unsupported WAV");
+}
+
+static struct menu_entry shutter_sound_menus[] =
+{
+    {
+        .name = "Shutter sound",
+        .priv = &shutter_sound_enabled,
+        .max = 1,
+        .update = shutter_sound_update,
+        .help = "Play ML/SOUNDS/SHUTTER.WAV through the speaker on each photo.",
+    },
+    {
+        .name = "Test shutter sound",
+        .select = shutter_sound_test_fn,
+        .icon_type = IT_ACTION,
+        .help = "Play the loaded shutter sound once.",
+    },
+    {
+        .name = "Reload shutter sound",
+        .select = shutter_sound_reload_fn,
+        .icon_type = IT_ACTION,
+        .help = "Reload ML/SOUNDS/SHUTTER.WAV from the card.",
+    },
+    MENU_EOL,
+};
+
+static void shutter_sound_init(void *unused)
+{
+    (void)unused;
+
+    /* The core property handler keeps this up to date if Canon posted the
+     * release counter during boot; use it as a baseline so the first picture
+     * after boot is still audible. */
+    if (total_shots_count > 0)
+    {
+        last_release_count = (uint32_t)total_shots_count;
+        have_release_baseline = 1;
+    }
+
+    load_shutter_wav();
+    menu_add("Audio", shutter_sound_menus, COUNT(shutter_sound_menus));
+}
+
+INIT_FUNC("shutter.sound", shutter_sound_init);
