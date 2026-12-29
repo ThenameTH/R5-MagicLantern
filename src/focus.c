@@ -1311,6 +1311,37 @@ static uint32_t r5_focus_secC(void)
     return *(volatile uint32_t *)(uintptr_t) 0x1F364;
 }
 
+extern volatile uint8_t r5_lens_dyn_st2;
+
+/* Read-only factors used by the DAF pulse conversion (see
+ * r5-port/research/focus-drive-postgate-r5.md). Logging them tells whether
+ * the conversion could produce a zero pulse count. Nothing is written. */
+static void r5_focus_log_factors(const char * when)
+{
+    r5diag_log("focus: factors %s f48=%08x f4c=%08x b6a=%02x/%04x ba4=%02x c10=%02x bf4=%02x lf358=%08x lf364=%08x",
+               when,
+               *(volatile uint32_t *)(uintptr_t) 0x12248,
+               *(volatile uint32_t *)(uintptr_t) 0x1224C,
+               *(volatile uint8_t *)(uintptr_t) 0x134B6A,
+               *(volatile uint16_t *)(uintptr_t) 0x134B6A,
+               *(volatile uint8_t *)(uintptr_t) 0x134BA4,
+               *(volatile uint8_t *)(uintptr_t) 0x134C10,
+               *(volatile uint8_t *)(uintptr_t) 0x134BF4,
+               *(volatile uint32_t *)(uintptr_t) 0x1F358,
+               *(volatile uint32_t *)(uintptr_t) 0x1F364);
+}
+
+static int r5_focus_wait_st2_idle(int timeout_ms)
+{
+    int t0 = get_ms_clock();
+    while (get_ms_clock() - t0 < timeout_ms)
+    {
+        if (!r5_lens_dyn_st2) return 1;
+        msleep(20);
+    }
+    return 0;
+}
+
 static int r5_focus_gate_wait(int timeout_ms)
 {
     int t0 = get_ms_clock();
@@ -1412,65 +1443,171 @@ static void r5_focus_step_test_work()
         goto done;
     }
 
-    /* The R5 near/far direction of the two command values has not been
-     * proven on hardware yet (focus-drive-r5.md asks to label it with this
-     * test). Try value 1 first; if the lens does not move at all (for
-     * example it is at infinity and 1 drives toward infinity), try the
-     * opposite unit value 0x8001. Only one 4-byte request is in flight at
-     * a time, and no value is repeated without a completed/settled step. */
-    int32_t cmd = 1;
-    r5diag_log("focus: send cmd=1 gate=%d", (int) r5_focus_gate_main());
-    int ack = prop_request_change_wait(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4, 1000);
-    int pos_after_first = start;
-    int moved = r5_focus_wait_move(start, &pos_after_first, 2500);
-    r5diag_log("focus: try cmd=1 ack=%d pos=%d moved=%d status=%d",
-               ack, pos_after_first, moved, lv_focus_status);
-    int first_cmd = 1;
-    if (!moved)
+    /* After the gate, a single value 1 request can produce only a very small
+     * pulse count (possibly 0 depending on the lens/AF conversion), so one
+     * request without a visible focusPos change is not conclusive. Send
+     * at most R5F_STEPS unit requests per direction, one at a time, spaced
+     * >= 300 ms and only while the lens st2 byte is idle; stop at the first
+     * focusPos change and reverse with the opposite value for the same
+     * number of steps. No gate or state property is written. */
+    #define R5F_STEPS 8
+    r5_focus_log_factors("start");
+    int active_cmd = 0;
+    int moved_steps = 0;
+    const int32_t cmds[2] = { 1, 0x8001 };
+    for (int phase = 0; phase < 2 && !moved_steps; phase++)
     {
-        cmd = 0x8001;
-        r5diag_log("focus: send cmd=0x8001 gate=%d", (int) r5_focus_gate_main());
-        ack = prop_request_change_wait(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4, 1000);
-        pos_after_first = start;
-        moved = r5_focus_wait_move(start, &pos_after_first, 2500);
-        first_cmd = 0x8001;
-        r5diag_log("focus: try cmd=0x8001 ack=%d pos=%d moved=%d status=%d",
-                   ack, pos_after_first, moved, lv_focus_status);
+        int32_t cmdv = cmds[phase];
+        for (int s = 1; s <= R5F_STEPS; s++)
+        {
+            if (!lv || is_movie_mode() || RECORDING || is_manual_focus() ||
+                is_continuous_af() || gui_menu_shown())
+            {
+                r5diag_log("focus: abort during cmd=%x step=%d lv=%d menu=%d",
+                           cmdv, s, lv, gui_menu_shown());
+                goto done;
+            }
+            if (!r5_focus_gate_main())
+            {
+                r5diag_log("focus: gate lost cmd=%x step=%d", cmdv, s);
+                break;
+            }
+            if (!r5_focus_wait_st2_idle(1000))
+            {
+                r5diag_log("focus: st2 not idle cmd=%x step=%d st2=%d",
+                           cmdv, s, r5_lens_dyn_st2);
+                break;
+            }
+            int base = lens_info.focus_pos;
+            int32_t cmd = cmdv;
+            r5diag_log("focus: send cmd=%x step=%d gate=%d st2=%d pos=%d",
+                       cmdv, s, (int) r5_focus_gate_main(), r5_lens_dyn_st2, base);
+            prop_request_change(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4);
+            int newpos = base;
+            int moved = r5_focus_wait_move(base, &newpos, 700);
+            if (moved)
+            {
+                active_cmd = cmdv;
+                moved_steps = s;
+                r5diag_log("focus: moved cmd=%x steps=%d from=%d to=%d",
+                           cmdv, s, start, newpos);
+                if (!r5_focus_pos_stable(300, 2000))
+                {
+                    NotifyBox(4000, "Focus test: not stable");
+                    goto done;
+                }
+                r5diag_log("focus: settled cmd=%x pos=%d",
+                           cmdv, lens_info.focus_pos);
+                break;
+            }
+            r5diag_log("focus: step cmd=%x s=%d nomove pos=%d st2=%d",
+                       cmdv, s, lens_info.focus_pos, r5_lens_dyn_st2);
+            msleep(300);
+        }
     }
-    if (!moved)
+    if (!moved_steps)
     {
-        NotifyBox(4000, "Focus test: lens did not move either way");
+        /* Fallback: one single request of amount 2 per direction. Canon's
+         * own daflvd/PTP encoding proves these values; amount 3 stays
+         * blocked. Only runs if all unit steps produced no focusPos
+         * change. */
+        const int32_t cmds2[2] = { 2, 0x8002 };
+        for (int i = 0; i < 2 && !moved_steps; i++)
+        {
+            if (!lv || is_movie_mode() || RECORDING || is_manual_focus() ||
+                is_continuous_af() || gui_menu_shown())
+            {
+                r5diag_log("focus: abort during amt2 cmd=%x lv=%d menu=%d",
+                           cmds2[i], lv, gui_menu_shown());
+                goto done;
+            }
+            if (!r5_focus_gate_main() || !r5_focus_wait_st2_idle(1000))
+            {
+                r5diag_log("focus: not ready amt2 cmd=%x gate=%d st2=%d",
+                           cmds2[i], (int) r5_focus_gate_main(), r5_lens_dyn_st2);
+                break;
+            }
+            int base = lens_info.focus_pos;
+            int32_t cmd = cmds2[i];
+            r5diag_log("focus: send amt2 cmd=%x gate=%d st2=%d pos=%d",
+                       cmd, (int) r5_focus_gate_main(), r5_lens_dyn_st2, base);
+            prop_request_change(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4);
+            int newpos = base;
+            if (r5_focus_wait_move(base, &newpos, 1500))
+            {
+                active_cmd = cmd;
+                moved_steps = 1;
+                r5diag_log("focus: moved amt2 cmd=%x from=%d to=%d",
+                           cmd, start, newpos);
+                if (!r5_focus_pos_stable(300, 2000))
+                {
+                    NotifyBox(4000, "Focus test: not stable");
+                    goto done;
+                }
+                r5diag_log("focus: settled amt2 cmd=%x pos=%d",
+                           cmd, lens_info.focus_pos);
+                break;
+            }
+            r5diag_log("focus: step amt2 cmd=%x nomove pos=%d st2=%d",
+                       cmd, lens_info.focus_pos, r5_lens_dyn_st2);
+            msleep(400);
+        }
+    }
+    if (!moved_steps)
+    {
+        r5_focus_log_factors("end");
+        r5diag_log("focus: no move at all start=%d", start);
+        NotifyBox(4000, "Focus test: no move at all");
         goto done;
     }
-    if (!r5_focus_pos_stable(300, 2000))
-    {
-        NotifyBox(4000, "Focus test: not stable");
-        goto done;
-    }
-    pos_after_first = lens_info.focus_pos;
-    r5diag_log("focus: first moved cmd=%x from=%d to=%d status=%d",
-               first_cmd, start, pos_after_first, lv_focus_status);
 
-    cmd = (first_cmd == 1) ? 0x8001 : 1;
-    r5diag_log("focus: send reverse cmd=%x gate=%d", cmd, (int) r5_focus_gate_main());
-    ack = prop_request_change_wait(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4, 1000);
-    int pos_end = pos_after_first;
-    moved = r5_focus_wait_move(pos_after_first, &pos_end, 2500);
-    r5diag_log("focus: reverse cmd=%x ack=%d pos=%d moved=%d status=%d",
-               cmd, ack, pos_end, moved, lv_focus_status);
-    if (!moved)
+    int rev_cmd = (active_cmd == 1) ? 0x8001 :
+                  (active_cmd == 2) ? 0x8002 :
+                  (active_cmd == 0x8001) ? 1 : 2;
+    for (int r = 1; r <= moved_steps; r++)
     {
-        NotifyBox(4000, "Focus test: reverse did not move");
-        goto done;
+        if (!lv || is_movie_mode() || RECORDING || is_manual_focus() ||
+            is_continuous_af() || gui_menu_shown())
+        {
+            r5diag_log("focus: abort during reverse r=%d lv=%d menu=%d",
+                       r, lv, gui_menu_shown());
+            break;
+        }
+        if (!r5_focus_wait_st2_idle(1000))
+        {
+            r5diag_log("focus: st2 not idle reverse r=%d st2=%d",
+                       r, r5_lens_dyn_st2);
+            break;
+        }
+        int base = lens_info.focus_pos;
+        int32_t cmd = rev_cmd;
+        r5diag_log("focus: send reverse cmd=%x r=%d/%d gate=%d pos=%d",
+                   rev_cmd, r, moved_steps, (int) r5_focus_gate_main(), base);
+        prop_request_change(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4);
+        int newpos = base;
+        int moved = r5_focus_wait_move(base, &newpos, 700);
+        if (moved)
+        {
+            if (!r5_focus_pos_stable(300, 2000))
+                break;
+            r5diag_log("focus: reverse moved r=%d pos=%d",
+                       r, lens_info.focus_pos);
+            if (lens_info.focus_pos == start)
+            {
+                r5diag_log("focus: returned to start at r=%d", r);
+                break;
+            }
+        }
+        else
+        {
+            r5diag_log("focus: reverse nomove r=%d pos=%d st2=%d",
+                       r, lens_info.focus_pos, r5_lens_dyn_st2);
+        }
+        msleep(300);
     }
-    if (!r5_focus_pos_stable(300, 2000))
-    {
-        NotifyBox(4000, "Focus test: reverse not stable");
-        goto done;
-    }
-    pos_end = lens_info.focus_pos;
-    r5diag_log("focus: done start=%d after=%d end=%d first_cmd=%x",
-               start, pos_after_first, pos_end, first_cmd);
+    r5_focus_log_factors("end");
+    r5diag_log("focus: done start=%d pos=%d first_cmd=%x steps=%d",
+               start, lens_info.focus_pos, active_cmd, moved_steps);
     beep();
     NotifyBox(4000, "Focus step test done");
 

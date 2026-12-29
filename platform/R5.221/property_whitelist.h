@@ -58,8 +58,9 @@ const uint32_t prop_write_allow[] =
     // remain blocked. See src/property.c.
     PROP_SHUTTER,
 
-    // R5 focus single-step probe (src/focus.c): only the two opposite
-    // unit commands, 4 bytes each. Full focus command values remain off.
+    // R5 focus probe (src/focus.c): PROP_LV_LENS_DRIVE_REMOTE, 4 bytes.
+    // Current stage allows 1, 2, 0x8001, 0x8002 only (see src/property.c);
+    // 0, 3/0x8003, absolute positions and other values remain blocked.
     PROP_LV_LENS_DRIVE_REMOTE,
 };
 
