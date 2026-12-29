@@ -2251,9 +2251,9 @@ PROP_HANDLER( PROP_LENS_DYNAMIC_DATA )
     if (r5_diag_lens_dynamic < 4)
     {
         const struct prop_lens_dynamic_data * const _d = (void*) buf;
-        r5diag_log("lens: dyn len=%d FL=%d near=%d far=%d focusPos=%d AVO=%04x AVMAX=%04x st3=%d",
+        r5diag_log("lens: dyn len=%d FL=%d near=%d far=%d focusPos=%d AVO=%04x AVMAX=%04x st2=%d st3=%d",
                    len, _d->FL, _d->focus_near, _d->focus_far, _d->focusPos,
-                   (uint16_t) _d->AVO, (uint16_t) _d->AVMAX, _d->st3);
+                   (uint16_t) _d->AVO, (uint16_t) _d->AVMAX, _d->st2, _d->st3);
         r5_diag_lens_dynamic++;
     }
 

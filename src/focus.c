@@ -1323,7 +1323,7 @@ static void r5_focus_step_test_work()
     {
         r5diag_log("focus: abort continuous caf_ph=%d caf_mv=%d af=%d",
                    continuous_af_photo, continuous_af_movie, af_mode);
-        NotifyBox(4000, "Focus test: use One-Shot AF");
+        NotifyBox(4000, "Focus test: turn off Continuous AF");
         goto done;
     }
     if (lens_info.job_state || lens_info.focus_pos == 0xFFFF)
@@ -1343,44 +1343,62 @@ static void r5_focus_step_test_work()
     r5diag_log("focus: test start pos=%d dist=%d status=%d",
                start, lens_info.focus_dist, lv_focus_status);
 
+    /* The R5 near/far direction of the two command values has not been
+     * proven on hardware yet (focus-drive-r5.md asks to label it with this
+     * test). Try value 1 first; if the lens does not move at all (for
+     * example it is at infinity and 1 drives toward infinity), try the
+     * opposite unit value 0x8001. Only one 4-byte request is in flight at
+     * a time, and no value is repeated without a completed/settled step. */
     int32_t cmd = 1;
     int ack = prop_request_change_wait(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4, 1000);
-    int pos_near = start;
-    int moved = r5_focus_wait_move(start, &pos_near, 2000);
-    r5diag_log("focus: near ack=%d pos=%d moved=%d status=%d",
-               ack, pos_near, moved, lv_focus_status);
+    int pos_after_first = start;
+    int moved = r5_focus_wait_move(start, &pos_after_first, 2500);
+    r5diag_log("focus: try cmd=1 ack=%d pos=%d moved=%d status=%d",
+               ack, pos_after_first, moved, lv_focus_status);
+    int first_cmd = 1;
     if (!moved)
     {
-        NotifyBox(4000, "Focus test: near did not move");
+        cmd = 0x8001;
+        ack = prop_request_change_wait(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4, 1000);
+        pos_after_first = start;
+        moved = r5_focus_wait_move(start, &pos_after_first, 2500);
+        first_cmd = 0x8001;
+        r5diag_log("focus: try cmd=0x8001 ack=%d pos=%d moved=%d status=%d",
+                   ack, pos_after_first, moved, lv_focus_status);
+    }
+    if (!moved)
+    {
+        NotifyBox(4000, "Focus test: lens did not move either way");
         goto done;
     }
     if (!r5_focus_pos_stable(300, 2000))
     {
-        NotifyBox(4000, "Focus test: near not stable");
+        NotifyBox(4000, "Focus test: not stable");
         goto done;
     }
-    pos_near = lens_info.focus_pos;
-    r5diag_log("focus: near settled pos=%d status=%d",
-               pos_near, lv_focus_status);
+    pos_after_first = lens_info.focus_pos;
+    r5diag_log("focus: first moved cmd=%x from=%d to=%d status=%d",
+               first_cmd, start, pos_after_first, lv_focus_status);
 
-    cmd = 0x8001;
+    cmd = (first_cmd == 1) ? 0x8001 : 1;
     ack = prop_request_change_wait(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4, 1000);
-    int pos_far = pos_near;
-    moved = r5_focus_wait_move(pos_near, &pos_far, 2000);
-    r5diag_log("focus: far ack=%d pos=%d moved=%d status=%d",
-               ack, pos_far, moved, lv_focus_status);
+    int pos_end = pos_after_first;
+    moved = r5_focus_wait_move(pos_after_first, &pos_end, 2500);
+    r5diag_log("focus: reverse cmd=%x ack=%d pos=%d moved=%d status=%d",
+               cmd, ack, pos_end, moved, lv_focus_status);
     if (!moved)
     {
-        NotifyBox(4000, "Focus test: far did not move");
+        NotifyBox(4000, "Focus test: reverse did not move");
         goto done;
     }
     if (!r5_focus_pos_stable(300, 2000))
     {
-        NotifyBox(4000, "Focus test: far not stable");
+        NotifyBox(4000, "Focus test: reverse not stable");
         goto done;
     }
-    pos_far = lens_info.focus_pos;
-    r5diag_log("focus: done start=%d near=%d far=%d", start, pos_near, pos_far);
+    pos_end = lens_info.focus_pos;
+    r5diag_log("focus: done start=%d after=%d end=%d first_cmd=%x",
+               start, pos_after_first, pos_end, first_cmd);
     beep();
     NotifyBox(4000, "Focus step test done");
 
