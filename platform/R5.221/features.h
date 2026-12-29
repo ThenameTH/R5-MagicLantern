@@ -35,6 +35,13 @@
 /* Speaker feedback through Canon's sound-effect layer. */
 #define FEATURE_BEEP
 
+/* ML overlays on Canon's clean LiveView INFO screen. R5.221 has no ML LV
+ * YUV image source, so only the bitmap/geometry-based overlays are enabled:
+ * global.draw plus Overlay > Cropmarks. Image-based overlays (zebra,
+ * histogram, spotmeter, ...) intentionally stay off. */
+#define FEATURE_GLOBAL_DRAW
+#define FEATURE_CROPMARKS
+
 #undef CONFIG_CRASH_LOG
 #undef CONFIG_PROP_REQUEST_CHANGE
 #undef CONFIG_AUTOBACKUP_ROM

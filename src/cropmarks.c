@@ -131,6 +131,8 @@ static void reload_cropmark()
     char bmpname[100];
     snprintf(bmpname, sizeof(bmpname), "ML/CROPMKS/%s", cropmark_names[i]);
     cropmarks = bmp_load(bmpname,1);
+    r5diag_log("crop: load idx=%d/%d ok=%d file=%s",
+               i + 1, num_cropmarks, cropmarks ? 1 : 0, bmpname);
     if (!cropmarks) bmp_printf(FONT_LARGE, 0, 50, "LOAD ERROR %d:%s   ", i, bmpname);
 }
 
@@ -463,13 +465,27 @@ static int cropmark_cache_is_valid()
 static void
 cropmark_redraw()
 {
+    static int diag_starts = 0;
+    static int diag_returns = 0;
     if (!cropmarks_initialized) return;
     if (gui_menu_shown()) return; 
     if (!zebra_should_run() && !PLAY_OR_QR_MODE) return;
     if (digic_zoom_overlay_enabled()) return;
+    if (diag_starts < 6)
+    {
+        diag_starts++;
+        r5diag_log("crop: redraw begin %d cache=%d crop=%d idx=%d marks=%d",
+                   diag_starts, cropmark_cache_is_valid(), crop_enabled,
+                   crop_index, num_cropmarks);
+    }
     BMP_LOCK(
         cropmark_draw(); 
     )
+    if (diag_returns < 6)
+    {
+        diag_returns++;
+        r5diag_log("crop: redraw returned %d", diag_returns);
+    }
 }
 
 #if 0
@@ -833,6 +849,20 @@ void reset_movie_cropmarks()
 
 static void cropmark_step()
 {
+    static int diag_state = -1;
+    static int diag_state_changes = 0;
+    static int diag_redraws = 0;
+    int run = zebra_should_run();
+    int now = (crop_dirty ? 1 : 0) | (lv ? 2 : 0) | (run ? 4 : 0) | (gui_menu_shown() ? 8 : 0);
+    if (now != diag_state && diag_state_changes < 24)
+    {
+        diag_state = now;
+        diag_state_changes++;
+        r5diag_log("crop: step state %d dirty=%d lv=%d run=%d menu=%d crop=%d idx=%d marks=%d init=%d",
+                   diag_state_changes, crop_dirty, lv, run, gui_menu_shown(),
+                   crop_enabled, crop_index, num_cropmarks, cropmarks_initialized);
+    }
+
     /* cropmark frame changed and nobody asked for update? force an update now (once per second) */
     /* food for thought: could this replace the entire crop_set_dirty thingie? */
     static int aux = 0;
@@ -841,7 +871,7 @@ static void cropmark_step()
         crop_dirty = 1;
     }
 
-    if (crop_dirty && lv && zebra_should_run())
+    if (crop_dirty && lv && run)
     {
         crop_dirty--;
         
@@ -856,6 +886,15 @@ static void cropmark_step()
             crop_dirty = MIN(crop_dirty, 2);
             
         if (crop_dirty == 0)
+        {
+            if (diag_redraws < 6)
+            {
+                diag_redraws++;
+                r5diag_log("crop: step redraw %d crop=%d idx=%d marks=%d init=%d",
+                           diag_redraws, crop_enabled, crop_index,
+                           num_cropmarks, cropmarks_initialized);
+            }
             cropmark_redraw();
+        }
     }
 }

@@ -489,6 +489,7 @@ static void my_big_init_task()
     r5diag_log("boot: call_init_funcs done");
     {
         int color = 0, cmos_temp = 0, temp_sensors = 0, liveview = 0, beep = 0, battery = 0;
+        int overlay = 0, cropmarks = 0;
 #ifdef FEATURE_COLOR_SCHEME
         color = 1;
 #endif
@@ -507,8 +508,14 @@ static void my_big_init_task()
 #ifdef CONFIG_BATTERY_INFO
         battery = 1;
 #endif
-        r5diag_log("features: color_scheme=%d cmos_temp=%d temp_sensors=%d liveview=%d beep=%d battery=%d",
-                   color, cmos_temp, temp_sensors, liveview, beep, battery);
+#ifdef FEATURE_GLOBAL_DRAW
+        overlay = 1;
+#endif
+#ifdef FEATURE_CROPMARKS
+        cropmarks = 1;
+#endif
+        r5diag_log("features: color_scheme=%d cmos_temp=%d temp_sensors=%d liveview=%d beep=%d battery=%d overlay=%d cropmarks=%d",
+                   color, cmos_temp, temp_sensors, liveview, beep, battery, overlay, cropmarks);
     }
 
 #ifdef FEATURE_VRAM_RGBA

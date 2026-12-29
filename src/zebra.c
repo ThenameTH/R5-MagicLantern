@@ -4265,10 +4265,26 @@ livev_hipriority_task( void* unused )
     r5diag_log("lv: hiprio task entered");
     msleep(1000);
     r5diag_log("lv: hiprio task awake");
+
+#ifdef FEATURE_GLOBAL_DRAW
+    int diag_overlay_active = 0;
+    int diag_overlay_activations = 0;
+#endif
     
     #ifdef FEATURE_CROPMARKS
     find_cropmarks();
+    r5diag_log("overlay: cropmarks=%d init=%d global.draw=%d crop.enable=%d idx=%d",
+               num_cropmarks, cropmarks_initialized, global_draw,
+               crop_enabled, crop_index);
+    /* GLOBAL_DRAW may already be active here before the task's first
+     * iteration; set the initial redraw state without waiting for a mode
+     * or menu transition. */
+    crop_set_dirty(10);
     #endif
+#ifdef FEATURE_GLOBAL_DRAW
+    lens_display_set_dirty();
+    vram_params_set_dirty();
+#endif
     
     #ifdef FEATURE_LV_DISPLAY_PRESETS
     update_disp_mode_bits_from_params();
@@ -4293,6 +4309,9 @@ livev_hipriority_task( void* unused )
         
         if (!zebra_should_run())
         {
+#ifdef FEATURE_GLOBAL_DRAW
+            diag_overlay_active = 0;
+#endif
             while (clearscreen == 1 && (get_halfshutter_pressed() || dofpreview)) msleep(100);
             while (RECORDING_H264_STARTING) msleep(100);
             if (!zebra_should_run())
@@ -4346,6 +4365,19 @@ livev_hipriority_task( void* unused )
                 continue;
             }
         }
+#ifdef FEATURE_GLOBAL_DRAW
+        if (!diag_overlay_active)
+        {
+            diag_overlay_active = 1;
+            if (diag_overlay_activations < 12)
+            {
+                diag_overlay_activations++;
+                r5diag_log("lv: overlay active %d lv=%d disp=%d draw=%d crop=%d idx=%d marks=%d dirty=%d",
+                           diag_overlay_activations, lv, lv_disp_mode, global_draw,
+                           crop_enabled, crop_index, num_cropmarks, crop_dirty);
+            }
+        }
+#endif
         #if 0
         draw_cropmark_area(); // just for debugging
         struct vram_info * lv = get_yuv422_vram();
@@ -4818,6 +4850,9 @@ static void zebra_init()
     #ifdef FEATURE_CROPMARKS
     menu_add( "Overlay", cropmarks_menu, COUNT(cropmarks_menu) );
     #endif
+#ifdef FEATURE_GLOBAL_DRAW
+    r5diag_log("overlay: menus registered");
+#endif
 }
 
 INIT_FUNC(__FILE__, zebra_init);
