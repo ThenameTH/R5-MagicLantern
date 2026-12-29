@@ -2,6 +2,8 @@
 
 Experimental Magic Lantern build for the original **Canon EOS R5** on **firmware 2.2.1**. It is based on Magic Lantern and the EOS R6 port by simoneluconi; the R5.221 platform adds the LUT Shelf, a touch-friendly Chinese menu UI, and the 2026-12-30 feature pack (image-analysis overlays, exposure/HDR bracketing, Bulb Timer and focus stacking).
 
+> **Revision 2 (2026-12-30):** fixes focus stacking when a CFexpress card is inserted (previous r1 could report Err70 or freeze before the first frame), removes the diagnostic log file (`R5DIAG.TXT`) and removes the `R5 Focus Step Test` development menu. See [Release notes r2](docs/r5/RELEASE-NOTES-2026-12-30-r2.md).
+
 > Unofficial and experimental. Not affiliated with Canon. Use only on an original EOS R5 running firmware 2.2.1. This software can hang the camera or trigger an error; keep a recovery card and back up your data.
 
 ## Status
@@ -20,9 +22,9 @@ Four hardware-tested feature groups are included on top of the base R5.221 build
 - **Image-analysis overlays** — Zebras (with custom thresholds), Spotmeter, False Color, Waveform and Vectorscope over LiveView in **LCD photo 3:2** mode. EVF, movie, HDMI, RAW and playback geometry are not validated.
 - **Advanced Bracket (exposure/HDR)** — Exposure (Tv/Ae) bracketing in **M mode** using R5-native 2-byte shutter writes; 2 frames at 1 EV spacing tested with matching readback. ISO/aperture/AE/DOF/flash/Bulb bracketing remain out of scope.
 - **Bulb Timer** — dedicated **B/Bulb mode**, manual entry, single-shot drive; 3 s exposure tested. Automatic B-mode entry, M+B and timing calibration are not implemented.
-- **Focus stacking** — 3-frame LCD-photo stack tested (lens focus distance 79 → 85 → 92 cm). Requires an AF lens in One-Shot AF, Continuous AF off, single-shot drive, HDR off, and **shutter half-press reassigned to "Metering only"** in Canon's Customize Buttons. See the [Feature pack guide](docs/r5/FEATURE-PACK.md) for the exact menu settings. Automatic restoration to the starting focus is approximate.
+- **Focus stacking** — 3-frame LCD-photo stack tested (lens focus distance 79 → 85 → 92 cm), both without a CF card and with a CFexpress card inserted (recording to SD in the CF test). Requires an AF lens in One-Shot AF, Continuous AF off, single-shot drive, HDR off, and **shutter half-press reassigned to "Metering only"** in Canon's Customize Buttons. See the [Feature pack guide](docs/r5/FEATURE-PACK.md) for the exact menu settings. Automatic restoration to the starting focus is approximate.
 
-The Focus menu also includes a diagnostic `R5 Focus Step Test` entry; it is not needed for normal stacking. The new features write detailed diagnostics to `ML/LOGS/R5DIAG.TXT`.
+Diagnostic file logging is disabled in this release: the firmware does not create or write `ML/LOGS/R5DIAG.TXT`. The `R5 Focus Step Test` development menu from earlier builds is not included.
 
 ### Base build features
 
@@ -70,7 +72,8 @@ See [Building](docs/r5/BUILDING.md) for details and packaging notes.
 
 - [Install and recovery](docs/r5/INSTALL.md)
 - [Feature pack (2026-12-30)](docs/r5/FEATURE-PACK.md)
-- [Release notes (2026-12-30)](docs/r5/RELEASE-NOTES-2026-12-30.md)
+- [Release notes r2 (2026-12-30)](docs/r5/RELEASE-NOTES-2026-12-30-r2.md)
+- [Release notes r1 (2026-12-30)](docs/r5/RELEASE-NOTES-2026-12-30.md)
 - [LUT Shelf](docs/r5/LUT-SHELF.md)
 - [Building](docs/r5/BUILDING.md)
 - [Third-party notices](docs/r5/THIRD-PARTY-NOTICES.md)

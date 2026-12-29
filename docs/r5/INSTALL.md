@@ -50,13 +50,15 @@ The release's `ML/LUTS/SHELF.TXT` describes 27 UI items. A custom library can be
 
 The feature-pack build uses the same card layout and needs no extra card assets: only `AUTOEXEC.BIN` and `ML/modules/R5_221.sym` change relative to the LUT Shelf release. It adds image-analysis overlays, Advanced Bracket exposure bracketing, Bulb Timer and focus stacking. These features are only validated within the scopes described in [Feature pack](FEATURE-PACK.md).
 
+Revision 2 fixes focus stacking when a CFexpress card is inserted and removes diagnostic file logging: the release firmware does not create `ML/LOGS/R5DIAG.TXT`. If you installed an earlier feature-pack build, simply replace `AUTOEXEC.BIN` and `ML/modules/R5_221.sym` with the r2 files.
+
 Before using them:
 
 - **Focus stacking:** in the Canon menu open **Customize Buttons** and assign the shutter button half-press to **Metering only** (not "Metering and AF start"). ML cannot move AF off the shutter button on R5. Also use an AF lens in One-Shot AF, turn **Continuous AF** off, set **single-shot drive**, and turn HDR bracketing off.
 - **Bulb Timer:** use the camera's dedicated **B/Bulb mode**, single-shot drive, and set `Bulb Timer → Exposure duration` and `Display during exposure` as described in the guide.
 - **Advanced Bracket:** use **M mode** with manual ISO. Only Exposure (Tv/Ae) bracketing was tested on R5; turn the bracketing switch off when you do not want a sequence.
 
-Some new menu entries are in English even when the Chinese UI is active (`Advanced Bracket`, `Bulb Timer`, `Focus Stacking`, `R5 Focus Step Test`).
+Some new menu entries are in English even when the Chinese UI is active (`Advanced Bracket`, `Bulb Timer`, `Focus Stacking`).
 
 ## Install
 

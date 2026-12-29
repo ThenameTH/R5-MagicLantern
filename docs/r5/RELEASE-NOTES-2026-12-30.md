@@ -1,5 +1,7 @@
 # R5 2.2.1 · Feature Pack 2026-12-30
 
+> **Superseded by revision 2:** `r5.221-feature-pack-20261230-r2`. This r1 release can report Err70 or freeze when a CFexpress card is inserted and `Run focus stack` is pressed before the first frame. Use r2 for CFexpress use; r1 is retained for reference.
+
 Release date: 2026-12-30  
 Release tag: `r5.221-feature-pack-20261230`  
 Validated source tag: `r5.221-feature-pack-20261230-src` (commit `ae65c90`)  

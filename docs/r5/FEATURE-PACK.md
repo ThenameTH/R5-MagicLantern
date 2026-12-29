@@ -9,7 +9,7 @@ This feature pack extends the R5.221 LUT Shelf release with four hardware-tested
 
 The release is experimental. It targets only the **original Canon EOS R5 on firmware 2.2.1**. Keep a card backup and a recovery card. Each feature below was validated only in the camera mode, settings and scope listed. Anything not listed remains unverified and may hang the camera or produce an error.
 
-> The feature pack's firmware was built and camera-tested at the validated source commit `ae65c90` (tag `r5.221-feature-pack-20261230-src`). The main-branch release commit changes documentation only relative to that commit.
+> This revision (r2) is built from source commit `5747d5d` and includes the CFexpress focus-stacking trigger fix from commit `d93691f`. The diagnostic log file and the `R5 Focus Step Test` development menu from earlier builds are removed.
 
 ## 1. Image-analysis overlays
 
@@ -94,7 +94,7 @@ Not supported / not validated:
   - `Num. pics behind` = **2**
   - `Focus steps / picture` = **5**
 - Select `Run focus stack` and press SET. Do not touch the camera or open the ML menu while it runs.
-- Wait for `Focus stack done!` and the completion beep. The validated run took three frames with lens focus distance **79 → 85 → 92 cm**; the three CR3 files were written about 7 s apart. Up to roughly 60 s may be needed because the R5 drive moves slowly and the firmware adapts its step amplitude automatically.
+- Wait for `Focus stack done!` and the completion beep. The validated run took three frames with lens focus distance **79 → 85 → 92 cm**; the three CR3 files were written about 7 s apart. The same 3-frame flow was also validated with a **CFexpress card inserted** (recording set to SD in that run). Up to roughly 60 s may be needed because the R5 drive moves slowly and the firmware adapts its step amplitude automatically.
 
 ### How the R5 focus path works
 
@@ -107,20 +107,14 @@ Not supported / not validated:
 
 - Only the 3-frame LCD-photo configuration above was tested. Other step sizes, frame counts, EVF/movie, other drive modes, or HDR + stacking combinations are not validated.
 - Exact restoration of the starting focus position is approximate.
-- The Focus menu also contains `R5 Focus Step Test`, a diagnostic action that sends small near/far steps and logs the result. It is not needed for normal stacking; do not touch the camera while it runs.
+- Stacking was validated with CFexpress inserted and recording set to SD. Recording stacking frames to the CFexpress card itself was not separately validated.
 - The camera must remain in single-shot drive; ML's drive-mode write is not whitelisted on R5.
 
-## Diagnostics and reporting issues
+## Diagnostic logging
 
-The R5 port writes detailed boot, lens, shutter and focus diagnostics to:
+Diagnostic file logging has been removed in this release. The firmware does not create or write `ML/LOGS/R5DIAG.TXT`. If you report a problem, describe the camera mode, lens, AF settings and exact menu settings you used; no diagnostic log file will be produced.
 
-```text
-ML/LOGS/R5DIAG.TXT
-```
-
-The build logs up to 1200 lines per boot and resets the file when it exceeds 256 KiB. If you report a problem, include `R5DIAG.TXT` and `ML/SETTINGS/magic.cfg` from the card, along with the camera mode, lens, AF settings and exact menu settings you used.
-
-New feature menu names may appear in English even when the Chinese UI is active: `Advanced Bracket`, `Bulb Timer`, `Focus Stacking`, `R5 Focus Step Test`.
+New feature menu names may appear in English even when the Chinese UI is active: `Advanced Bracket`, `Bulb Timer`, `Focus Stacking`.
 
 ## Validation summary
 
@@ -129,6 +123,6 @@ New feature menu names may appear in English even when the Chinese UI is active:
 | Image overlays | EOS R5 | 2.2.1 | LCD photo 3:2 LiveView; five overlays | Pass, user-confirmed |
 | Advanced Bracket | EOS R5 | 2.2.1 | M mode, manual ISO, 2-frame 1 EV Tv bracket | Pass, log + readback |
 | Bulb Timer | EOS R5 | 2.2.1 | Dedicated B mode, manual ISO, single-shot drive, 3 s | Pass, log + user-confirmed |
-| Focus stacking | EOS R5 | 2.2.1 | LCD photo, 3 frames, config above | Pass: three CR3 files, focus 79→85→92 cm |
+| Focus stacking | EOS R5 | 2.2.1 | LCD photo, 3 frames, config above; without CF and with CFexpress inserted (recording to SD) | Pass: three CR3 files each; focus 79→85→92 cm without CF; stack end index=2 with CF |
 
 The rest of the Magic Lantern feature tree remains experimental. Not included in this release: Canon firmware/ROM dumps, BootDisk/boot-sector tools, third-party LUT blobs, optional modules.
