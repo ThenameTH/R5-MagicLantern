@@ -187,16 +187,24 @@ TASK_CREATE("shutter_sound_load", shutter_sound_load_task, 0, 0x1f, 0x1000);
 
 static int shutter_sound_play(void)
 {
-    r5diag_log("play: enter pcm=%d started=%d ready=%d",
-               shutter_pcm ? 1 : 0, ml_started, shutter_ready);
+    static int nlogs;
+    int log_this = nlogs < 4;
+    if (log_this)
+    {
+        nlogs++;
+        r5diag_log("play: enter pcm=%d started=%d ready=%d",
+                   shutter_pcm ? 1 : 0, ml_started, shutter_ready);
+    }
     if (!shutter_pcm || !ml_started)
     {
-        r5diag_log("play: rejected (not loaded or ML not started)");
+        if (log_this)
+            r5diag_log("play: rejected (not loaded or ML not started)");
         return 0;
     }
     int r = beep_queue_wav_pcm((int16_t *)shutter_pcm,
                                shutter_pcm_samples, shutter_pcm_rate);
-    r5diag_log("play: queue returned %d", r);
+    if (log_this)
+        r5diag_log("play: queue returned %d", r);
     return r;
 }
 
@@ -204,7 +212,7 @@ PROP_HANDLER(PROP_RELEASE_COUNTER)
 {
     uint32_t total = (uint32_t)buf[0];
     static int nlogs;
-    if (nlogs < 64)
+    if (nlogs < 8)
     {
         nlogs++;
         r5diag_log("release: total=%d len=%d base=%d last=%d started=%d ready=%d enabled=%d",
@@ -220,7 +228,7 @@ PROP_HANDLER(PROP_RELEASE_COUNTER)
          * task exists, and playing then can lock the camera. */
         have_release_baseline = 1;
         last_release_count = total;
-        if (nlogs < 64)
+        if (nlogs <= 8)
             r5diag_log("release: boot baseline updated");
         return;
     }
@@ -240,13 +248,15 @@ PROP_HANDLER(PROP_RELEASE_COUNTER)
     if (shutter_sound_enabled && shutter_ready)
     {
         shutter_sound_triggers++;
-        r5diag_log("release: trigger=%d, playing", shutter_sound_triggers);
+        if (shutter_sound_triggers <= 8)
+            r5diag_log("release: trigger=%d, playing", shutter_sound_triggers);
         shutter_sound_play();
     }
     else
     {
-        r5diag_log("release: ignored enabled=%d ready=%d",
-                   shutter_sound_enabled, shutter_ready);
+        if (nlogs <= 8)
+            r5diag_log("release: ignored enabled=%d ready=%d",
+                       shutter_sound_enabled, shutter_ready);
     }
 }
 
