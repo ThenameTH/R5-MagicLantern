@@ -17,6 +17,9 @@
 #define CONFIG_TASK_STRUCT_V2_SMP
 #define CONFIG_TASK_ATTR_STRUCT_V5
 
+/* Track LiveView state from PROP_LV_ACTION (foundation for LV features). */
+#define CONFIG_LIVEVIEW
+
 /* R5 speaker feedback via Canon's sound-effect layer (SE_BeepStart). */
 #define CONFIG_BEEP
 #define CONFIG_BEEP_SE

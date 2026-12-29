@@ -21,6 +21,7 @@
 #include "cropmarks.h"
 #include "hdr.h"
 #include "lvinfo.h"
+#include "r5diag.h"
 
 #ifdef FEATURE_LCD_SENSOR_SHORTCUTS
 #include "lcdsensor.h"
@@ -3359,6 +3360,9 @@ static void grayscale_menus_step()
     }
     #endif
 
+    if (b != prev_b)
+        r5diag_log("color_scheme: %d -> %d", prev_b, b);
+
     if (bmp_color_scheme || prev_b)
     {
         //~ info_led_on();
@@ -5338,4 +5342,3 @@ INIT_FUNC(__FILE__, tweak_init);
 #ifndef FEATURE_ARROW_SHORTCUTS
 int arrow_keys_shortcuts_active() { return 0; }
 #endif
-

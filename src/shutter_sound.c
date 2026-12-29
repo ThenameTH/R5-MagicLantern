@@ -71,7 +71,7 @@ static int load_shutter_wav(void)
 
     uint32_t file_size = 0;
     int fs_rc = FIO_GetFileSize(SHUTTER_SOUND_PATH, &file_size);
-    r5diag_log("load: FIO_GetFileSize rc=%d size=%u", fs_rc, (unsigned) file_size);
+    r5diag_log("load: FIO_GetFileSize rc=%d size=%d", fs_rc, (int) file_size);
     if (fs_rc != 0)
         return 0;
     if (file_size < 44 || file_size > SHUTTER_SOUND_MAX_FILE)
@@ -207,9 +207,9 @@ PROP_HANDLER(PROP_RELEASE_COUNTER)
     if (nlogs < 64)
     {
         nlogs++;
-        r5diag_log("release: total=%u len=%u base=%d last=%u started=%d ready=%d enabled=%d",
-                   (unsigned) total, (unsigned) len, have_release_baseline,
-                   (unsigned) last_release_count, ml_started, shutter_ready,
+        r5diag_log("release: total=%d len=%d base=%d last=%d started=%d ready=%d enabled=%d",
+                   (int) total, (int) len, have_release_baseline,
+                   (int) last_release_count, ml_started, shutter_ready,
                    shutter_sound_enabled);
     }
 
@@ -229,7 +229,7 @@ PROP_HANDLER(PROP_RELEASE_COUNTER)
     {
         /* counter reset (battery change, card swap, ...) */
         last_release_count = total;
-        r5diag_log("release: reset detected total=%u", (unsigned) total);
+        r5diag_log("release: reset detected total=%d", (int) total);
         return;
     }
 
@@ -341,8 +341,8 @@ static void shutter_sound_init(void *unused)
         have_release_baseline = 1;
     }
 
-    r5diag_log("init: baseline=%d last=%u; adding Audio menu",
-               have_release_baseline, (unsigned) last_release_count);
+    r5diag_log("init: baseline=%d last=%d; adding Audio menu",
+               have_release_baseline, (int) last_release_count);
     menu_add("Audio", shutter_sound_menus, COUNT(shutter_sound_menus));
     r5diag_log("init: menu_add returned");
 }

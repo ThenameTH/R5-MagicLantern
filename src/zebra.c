@@ -38,6 +38,7 @@
 #include "raw.h"
 #include "shoot.h"
 #include "focus.h"
+#include "r5diag.h"
 #include "lvinfo.h"
 #include "powersave.h"
 
@@ -4261,7 +4262,9 @@ void update_lv_fps() // to be called every 10 seconds
 static void
 livev_hipriority_task( void* unused )
 {
+    r5diag_log("lv: hiprio task entered");
     msleep(1000);
+    r5diag_log("lv: hiprio task awake");
     
     #ifdef FEATURE_CROPMARKS
     find_cropmarks();
@@ -4295,7 +4298,13 @@ livev_hipriority_task( void* unused )
             if (!zebra_should_run())
             {
                 digic_zebra_cleanup();
-                if (lv && !gui_menu_shown()) redraw();
+                if (lv && !gui_menu_shown())
+                {
+                    static int diag_redraws;
+                    if (diag_redraws++ < 16)
+                        r5diag_log("lv: hiprio redraw %d", diag_redraws);
+                    redraw();
+                }
                 #ifdef CONFIG_COMPOSITOR_DEDICATED_LAYER
                 /* LiveView already stopped (Canon's menu, playback): Canon's
                  * screens don't cover our own layer, so clear it here, after

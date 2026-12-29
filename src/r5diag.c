@@ -1,8 +1,9 @@
-/* Temporary, persisted boot diagnostics for the R5 port.
+/* Persisted diagnostics for the R5 port.
  *
  * The goal is to know the last completed step even if ML or Canon resets the
  * camera right after it.  A tiny line is appended and the file is closed on
- * every call; never rely on a RAM buffer that a reset would lose.
+ * every call; never rely on a RAM buffer that a reset would lose.  The file
+ * is reset at the next boot after it grows past 256 KiB.
  */
 
 #include "dryos.h"
@@ -13,9 +14,11 @@
 #include <string.h>
 
 #define R5DIAG_FILE "ML/LOGS/R5DIAG.TXT"
+#define R5DIAG_MAX_FILE (256u * 1024u)
 
 static volatile int r5diag_busy;
 static volatile unsigned int r5diag_lines;
+static int r5diag_checked_size;
 
 void r5diag_log(const char * fmt, ...)
 {
@@ -32,9 +35,17 @@ void r5diag_log(const char * fmt, ...)
     r5diag_lines++;
     sei(old);
 
+    if (!r5diag_checked_size)
+    {
+        r5diag_checked_size = 1;
+        uint32_t size = 0;
+        if (FIO_GetFileSize(R5DIAG_FILE, &size) == 0 && size > R5DIAG_MAX_FILE)
+            FIO_RemoveFile(R5DIAG_FILE);
+    }
+
     char text[256];
     int ms = get_ms_clock();
-    int n = snprintf(text, sizeof(text), "%d.%03u ", ms / 1000, (unsigned)(ms % 1000));
+    int n = snprintf(text, sizeof(text), "%d ms ", ms);
     if (n < 0) n = 0;
     if (n > (int) sizeof(text) - 1) n = (int) sizeof(text) - 1;
 

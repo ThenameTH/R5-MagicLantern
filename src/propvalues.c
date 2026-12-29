@@ -9,6 +9,7 @@
 #include "property.h"
 #include "shoot.h"
 #include "zebra.h"
+#include "r5diag.h"
 #include <platform/state-object.h>
 
 char __camera_model_short[8] = CAMERA_MODEL;
@@ -276,7 +277,10 @@ PROP_HANDLER(PROP_MOVIE_CROP_MODE)
 #ifdef CONFIG_LIVEVIEW
 PROP_HANDLER( PROP_LV_ACTION )
 {
-    lv = !buf[0];
+    int new_lv = !buf[0];
+    if (new_lv != lv)
+        r5diag_log("lv: %d -> %d (prop=%d)", lv, new_lv, (int) buf[0]);
+    lv = new_lv;
 }
 #endif
 
