@@ -43,6 +43,10 @@
 #include "focus.h"
 #include "picstyle.h"
 #include "imgconv.h"
+
+#ifdef CONFIG_R5_SW12_PROBE
+#include "r5diag.h"
+#endif
 #include "fps.h"
 #include "lvinfo.h"
 #include "powersave.h"
@@ -5146,6 +5150,16 @@ void intervalometer_stop()
     if (intervalometer_running)
     {
         intervalometer_running = 0;
+#ifdef CONFIG_R5_SW12_PROBE
+        {
+            static int diag_stops;
+            if (diag_stops < 4)
+            {
+                diag_stops++;
+                r5diag_log("interval: stop pictures=%d", intervalometer_pictures_taken);
+            }
+        }
+#endif
         NotifyBox(2000, "Intervalometer stopped.");
         interval_create_script(DCIM_WRAP(get_shooting_card()->file_number - intervalometer_pictures_taken + 1));
         //~ display_on();
@@ -5188,6 +5202,16 @@ static void intervalometer_check_trigger()
                             beep();
                             redraw();
                             intervalometer_running = 1;
+#ifdef CONFIG_R5_SW12_PROBE
+                            {
+                                static int diag_starts;
+                                if (diag_starts < 4)
+                                {
+                                    diag_starts++;
+                                    r5diag_log("interval: half-shutter start %d", diag_starts);
+                                }
+                            }
+#endif
                             while (get_halfshutter_pressed()) msleep(100);
                         }
                     }

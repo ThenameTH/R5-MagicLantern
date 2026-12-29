@@ -48,13 +48,14 @@
 #define CONFIG_FACEYUV_LV
 #define CONFIG_FACEYUV_R5_LCD_PHOTO
 
-/* Read-only CameraConductor/shutter-path probe for the R5. Keep
- * CONFIG_SW12_VIA_CC off until its camera log has been checked. */
+/* CameraConductor/shutter-path probe for the R5. Its read-only camera
+ * log confirmed the CC address, callback table and manual shutter
+ * transitions before CONFIG_SW12_VIA_CC was enabled. */
 #define CONFIG_R5_SW12_PROBE
 
-/* Next-stage A candidate: R5 shutter trigger and Intervalometer.
- * This is kept off the card until the 7f3446d read-only probe log has
- * confirmed the CameraConductor path. */
+/* R5 shutter trigger and Intervalometer (A). The physical SW1 byte now
+ * also backs HALFSHUTTER_PRESSED (platform consts.h / src/lens.c), which
+ * is what the Intervalometer half-shutter start trigger reads. */
 #define CONFIG_SW12_VIA_CC
 #define FEATURE_INTERVALOMETER
 

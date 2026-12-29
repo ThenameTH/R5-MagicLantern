@@ -2966,6 +2966,27 @@ void sw12_take_picture()
 }
 #endif
 
+#if defined(CONFIG_R5_221)
+/* R5 half-shutter state for get_halfshutter_pressed() and
+ * HALFSHUTTER_PRESSED users. The physical MPU shutter callback stores the
+ * SW1 byte in CameraConductor at cc+CC_SW1_BYTE, as the read-only 7f3446d
+ * camera log showed (sw=1/0 on half press). Exclude ML's own SW12 press so
+ * intervalometer code never mistakes its synthetic SW1 for the user. */
+int r5_halfshutter_pressed(void)
+{
+#ifdef CONFIG_SW12_VIA_CC
+    uint32_t cc = MEM(CC_SW_CC_PTR);
+    if (!sw12_ram_ok(cc) || MEM(CC_SW_CC_PTR_POST) != cc)
+        return 0;
+    if (sw12_held & SW12_SW1)
+        return 0;
+    return sw12_byte(cc, CC_SW1_BYTE) ? 1 : 0;
+#else
+    return 0;
+#endif
+}
+#endif
+
 // half shutter
 void SW1(int v, int wait)
 {

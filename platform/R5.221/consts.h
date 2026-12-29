@@ -339,8 +339,11 @@ extern int lv_display_is_evf(void);     /* faceyuv.c: the EVF alone is on */
 #define PLAY_DISP_ASPECT_FUNC       0xE03FD4F4
 #define PLAY_DISP_ASPECT_FUNC_BYTES 0xF0, 0xB5, 0x09, 0x28, 0x85, 0xB0, 0x1D, 0x46 /* push {r4-r7,lr}; cmp r0,#9; sub sp,#0x14; mov r5,r3 */
 
-/* WRONG! */
-#define HALFSHUTTER_PRESSED         0
+/* R5 2.2.1 has no usable fixed HALFSHUTTER_PRESSED address. Read the
+ * physical SW1 state from the CameraConductor switch byte instead; the
+ * function in src/lens.c excludes ML's own synthetic SW1 press. */
+extern int r5_halfshutter_pressed(void);
+#define HALFSHUTTER_PRESSED         (r5_halfshutter_pressed())
 
 /* CONFIG_SW12_VIA_CC: Canon's shutter switch path, read only by ML.
  * "cc" is Canon's CameraConductor object; CC_SW1_CBR / CC_SW2_CBR (stubs.S)
@@ -348,8 +351,9 @@ extern int lv_display_is_evf(void);     /* faceyuv.c: the EVF alone is on */
  * same object layout as R6.190 but different global addresses:
  * callbacks read cc from 0x128C8, the event post from 0x69BC, the switch
  * wrapper from 0x126E8. The manager, queue and self-release flags are
- * at 0x20344, 0x2033C and 0x126BC. CONFIG_SW12_VIA_CC stays disabled
- * until the read-only R5 probe has been checked on camera. */
+ * at 0x20344, 0x2033C and 0x126BC. The read-only R5 probe checked these
+ * on the camera; CONFIG_SW12_VIA_CC reuses the same switch byte for the
+ * R5 half-shutter state above. */
 #define CC_SW_CC_PTR        0x128C8 // cc as the two callbacks read it
 #define CC_SW_CC_PTR_POST   0x69BC  // cc as their event post reads it ([0x69B8+4])
 #define CC_SW_CC_PTR_WRAP   0x126E8 // cc as the switch wrapper reads it ([0x126E4+4])
