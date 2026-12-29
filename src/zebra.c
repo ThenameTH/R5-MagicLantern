@@ -4394,6 +4394,16 @@ livev_hipriority_task( void* unused )
                 r5diag_log("lv: overlay active %d lv=%d disp=%d draw=%d crop=%d idx=%d marks=%d dirty=%d",
                            diag_overlay_activations, lv, lv_disp_mode, global_draw,
                            crop_enabled, crop_index, num_cropmarks, crop_dirty);
+#if defined(CONFIG_R5_221) && defined(CONFIG_FACEYUV_LV)
+                {
+                    struct vram_info * vi = get_yuv422_vram();
+                    r5diag_log("lv: img expsim=%d gain=%d luma=%d vram=%08x %dx%d",
+                               get_expsim(), get_digic_iso_gain_photo(),
+                               lv_luma_is_accurate(),
+                               vi ? (uint32_t) vi->vram : 0,
+                               vi ? vi->width : 0, vi ? vi->height : 0);
+                }
+#endif
             }
         }
 #endif

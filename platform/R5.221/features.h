@@ -41,6 +41,16 @@
 #define FEATURE_GLOBAL_DRAW
 #define FEATURE_CROPMARKS
 
+/* Read-only image-analysis overlays over the R5 FaceYuv source. They are
+ * enabled for the verified LCD photo mode first; EVF/movie/HDMI geometry
+ * is still unverified. FEATURE_ZEBRA_FAST is intentionally off: it writes
+ * the DIGIC zebra register, which is not R5-verified. */
+#define FEATURE_ZEBRA
+#define FEATURE_SPOTMETER
+#define FEATURE_FALSE_COLOR
+#define FEATURE_WAVEFORM
+#define FEATURE_VECTORSCOPE
+
 /* Read-only R5 FaceYuv RAM probe. CONFIG_FACEYUV_LV is now enabled for
  * LCD photo mode only; EVF, movie, HDMI and display-dependent geometry
  * remain unverified and fall back to the old no-image layout. */
