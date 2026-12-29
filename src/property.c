@@ -468,6 +468,16 @@ void prop_request_change(unsigned property, const void* addr, size_t len)
     if (r5_prop_write_allowed(property, addr, len))
     {
         extern void _prop_request_change(unsigned property, const void* addr, size_t len);
+        if (property == PROP_LV_LENS_DRIVE_REMOTE)
+        {
+            static int diag_drive_req;
+            if (diag_drive_req < 20)
+            {
+                diag_drive_req++;
+                r5diag_log("prop: drive req len=%d v=%x",
+                           (int) len, *(const uint32_t *) addr);
+            }
+        }
         _prop_request_change(property, addr, len);
     }
     return;

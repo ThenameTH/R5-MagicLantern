@@ -2258,6 +2258,31 @@ PROP_HANDLER( PROP_LENS_DYNAMIC_DATA )
     }
 
     const struct prop_lens_dynamic_data * const _dynamic = (void*) buf;
+    {
+        /* Track every change of the focus-related fields, not only the first
+         * few copies received at boot. This shows whether native AF (half
+         * press/touch) updates focusPos on this lens and whether a direct
+         * drive request has any effect. */
+        static int diag_last_pos = -1, diag_last_near = -1, diag_last_far = -1;
+        static int diag_last_st2 = -1, diag_changes;
+        if (diag_last_pos != _dynamic->focusPos ||
+            diag_last_near != _dynamic->focus_near ||
+            diag_last_far != _dynamic->focus_far ||
+            diag_last_st2 != _dynamic->st2)
+        {
+            if (diag_last_pos != -1 && diag_changes < 60)
+            {
+                diag_changes++;
+                r5diag_log("lens: change near=%d far=%d focusPos=%d st2=%d st3=%d",
+                           _dynamic->focus_near, _dynamic->focus_far,
+                           _dynamic->focusPos, _dynamic->st2, _dynamic->st3);
+            }
+            diag_last_pos = _dynamic->focusPos;
+            diag_last_near = _dynamic->focus_near;
+            diag_last_far = _dynamic->focus_far;
+            diag_last_st2 = _dynamic->st2;
+        }
+    }
     lens_info.focal_len        = _dynamic->FL;
     lens_info.IS               = (_dynamic->st3 & 0xF); //last 8 bits looks like PROP_LV_LENS_STABILIZE equiv.
 
