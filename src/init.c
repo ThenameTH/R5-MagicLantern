@@ -488,7 +488,7 @@ static void my_big_init_task()
     call_init_funcs(); // among other things, this initialises modules
     r5diag_log("boot: call_init_funcs done");
     {
-        int color = 0, cmos_temp = 0, temp_sensors = 0, liveview = 0, beep = 0;
+        int color = 0, cmos_temp = 0, temp_sensors = 0, liveview = 0, beep = 0, battery = 0;
 #ifdef FEATURE_COLOR_SCHEME
         color = 1;
 #endif
@@ -504,8 +504,11 @@ static void my_big_init_task()
 #ifdef FEATURE_BEEP
         beep = 1;
 #endif
-        r5diag_log("features: color_scheme=%d cmos_temp=%d temp_sensors=%d liveview=%d beep=%d",
-                   color, cmos_temp, temp_sensors, liveview, beep);
+#ifdef CONFIG_BATTERY_INFO
+        battery = 1;
+#endif
+        r5diag_log("features: color_scheme=%d cmos_temp=%d temp_sensors=%d liveview=%d beep=%d battery=%d",
+                   color, cmos_temp, temp_sensors, liveview, beep, battery);
     }
 
 #ifdef FEATURE_VRAM_RGBA

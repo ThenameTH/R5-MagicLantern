@@ -23,3 +23,7 @@
 /* R5 speaker feedback via Canon's sound-effect layer (SE_BeepStart). */
 #define CONFIG_BEEP
 #define CONFIG_BEEP_SE
+
+/* Read-only battery percentage via Canon's battery report (and its
+ * whitelisted 1-byte refresh request). */
+#define CONFIG_BATTERY_INFO
