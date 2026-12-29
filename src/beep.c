@@ -713,8 +713,14 @@ static struct semaphore * beep_sem;
  * must stay valid until playback has finished (fio_malloc DMA memory). */
 int beep_queue_wav_pcm(int16_t *buf, int samples, int sample_rate)
 {
+    extern int ml_started;
+
     if (!buf || samples <= 0) return 0;
     if (sample_rate != 48000 && sample_rate != 24000) return 0;
+    /* The shutter property handler may run before beep_init()/beep_task():
+     * never wake a non-existent task or touch the audio object during boot. */
+    if (!beep_sem || !ml_started) return 0;
+    if (!MEM(SE_BEEP_OBJ)) return 0;
     if (beep_playing) return 0;
     if (!is_safe_to_beep()) return 0;
     custom_pcm_buf = buf;

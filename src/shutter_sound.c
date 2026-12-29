@@ -35,8 +35,10 @@ static int shutter_pcm_rate;
 static uint32_t last_release_count;
 static int have_release_baseline;
 static int shutter_sound_triggers;
+static volatile int shutter_ready;
 
 extern int beep_playing;
+extern int ml_started;
 
 static uint16_t wav_le16(const uint8_t *p)
 {
@@ -149,9 +151,23 @@ static int load_shutter_wav(void)
     return 1;
 }
 
+/* Loading a file (and keeping its DMA buffer) is not safe during the very
+ * early init sequence.  Wait until ML and Canon have finished starting, then
+ * load the WAV from a normal low-priority task. */
+static void shutter_sound_load_task(void *unused)
+{
+    (void)unused;
+    while (!ml_started)
+        msleep(100);
+    msleep(1000);
+    load_shutter_wav();
+    shutter_ready = 1;
+}
+TASK_CREATE("shutter_sound_load", shutter_sound_load_task, 0, 0x1f, 0x1000);
+
 static int shutter_sound_play(void)
 {
-    if (!shutter_pcm)
+    if (!shutter_pcm || !ml_started)
         return 0;
     return beep_queue_wav_pcm((int16_t *)shutter_pcm,
                               shutter_pcm_samples, shutter_pcm_rate);
@@ -161,8 +177,11 @@ PROP_HANDLER(PROP_RELEASE_COUNTER)
 {
     uint32_t total = (uint32_t)buf[0];
 
-    if (!have_release_baseline)
+    if (!have_release_baseline || !ml_started)
     {
+        /* Boot-time counter traffic only establishes the baseline.  On R5
+         * PROP_RELEASE_COUNTER can arrive before beep_init() or the beep
+         * task exists, and playing then can lock the camera. */
         have_release_baseline = 1;
         last_release_count = total;
         return;
@@ -179,7 +198,7 @@ PROP_HANDLER(PROP_RELEASE_COUNTER)
         return;
 
     last_release_count = total;
-    if (shutter_sound_enabled)
+    if (shutter_sound_enabled && shutter_ready)
     {
         shutter_sound_triggers++;
         shutter_sound_play();
@@ -268,7 +287,6 @@ static void shutter_sound_init(void *unused)
         have_release_baseline = 1;
     }
 
-    load_shutter_wav();
     menu_add("Audio", shutter_sound_menus, COUNT(shutter_sound_menus));
 }
 
