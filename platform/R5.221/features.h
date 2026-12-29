@@ -27,6 +27,12 @@
 #define FEATURE_SHOW_CPU_USAGE
 #define FEATURE_SHOW_GUI_EVENTS
 
+/* Low-risk UI and read-only diagnostics (R5 feature pack 1). */
+#define FEATURE_COLOR_SCHEME
+#define FEATURE_SHOW_CMOS_TEMPERATURE
+#define FEATURE_SHOW_TEMP_SENSORS
+#define FEATURE_BEEP
+
 #undef CONFIG_CRASH_LOG
 #undef CONFIG_PROP_REQUEST_CHANGE
 #undef CONFIG_AUTOBACKUP_ROM
