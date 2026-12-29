@@ -1233,6 +1233,10 @@ static struct menu_entry trap_focus_menu[] = {
 
 #if defined(CONFIG_R5_221) && defined(CONFIG_R5_FOCUS_STEP_TEST)
 
+extern volatile uint8_t r5_lens_dyn_st2;
+extern volatile uint16_t r5_lens_dyn_near;
+extern volatile uint16_t r5_lens_dyn_far;
+
 static int r5_focus_step_running = 0;
 
 static int r5_focus_pos_stable(int stable_ms, int timeout_ms)
@@ -1268,6 +1272,9 @@ static int r5_focus_pos_stable(int stable_ms, int timeout_ms)
 static int r5_focus_wait_move(int old_pos, int * new_pos, int timeout_ms)
 {
     int t0 = get_ms_clock();
+    int old_dist = lens_info.focus_dist;
+    uint16_t old_near = r5_lens_dyn_near;
+    uint16_t old_far = r5_lens_dyn_far;
     while (get_ms_clock() - t0 < timeout_ms)
     {
         if (!lv || lens_info.job_state || get_halfshutter_pressed() || gui_menu_shown())
@@ -1278,7 +1285,14 @@ static int r5_focus_wait_move(int old_pos, int * new_pos, int timeout_ms)
             return 0;
         }
         int pos = lens_info.focus_pos;
-        if (pos != old_pos)
+        /* R5 drive steps often change only the focus distance range
+         * (near/far/focus_dist) while focusPos stays on the same coarse
+         * index (observed 2026-12-29: cmd 1 x5 3986/65535 -> 2052/3986,
+         * focusPos stayed 1). Treat any of these as movement feedback. */
+        if (pos != old_pos ||
+            (int) lens_info.focus_dist != old_dist ||
+            r5_lens_dyn_near != old_near ||
+            r5_lens_dyn_far != old_far)
         {
             *new_pos = pos;
             return 1;
@@ -1499,8 +1513,13 @@ static void r5_focus_step_test_work()
     }
 
     int start = lens_info.focus_pos;
+    int start_dist = lens_info.focus_dist;
+    int start_near = r5_lens_dyn_near;
+    int start_far = r5_lens_dyn_far;
     r5diag_log("focus: test start pos=%d dist=%d status=%d",
                start, lens_info.focus_dist, lv_focus_status);
+    r5diag_log("focus: start range near=%d far=%d dist=%d",
+               start_near, start_far, start_dist);
 
     /* The DAF handler ignores the drive request while the VdStable gate at
      * 0x120BC is 0. LiveView restarts after the ML menu closes; wait until
@@ -1586,15 +1605,17 @@ static void r5_focus_step_test_work()
             {
                 active_cmd = cmdv;
                 moved_steps = s;
-                r5diag_log("focus: moved cmd=%x steps=%d from=%d to=%d",
-                           cmdv, s, start, newpos);
+                r5diag_log("focus: moved cmd=%x steps=%d from=%d to=%d dist=%d near=%d far=%d",
+                           cmdv, s, start, newpos, lens_info.focus_dist,
+                           r5_lens_dyn_near, r5_lens_dyn_far);
                 if (!r5_focus_pos_stable(300, 2000))
                 {
                     NotifyBox(4000, "Focus test: not stable");
                     goto done;
                 }
-                r5diag_log("focus: settled cmd=%x pos=%d",
-                           cmdv, lens_info.focus_pos);
+                r5diag_log("focus: settled cmd=%x pos=%d dist=%d near=%d far=%d",
+                           cmdv, lens_info.focus_pos, lens_info.focus_dist,
+                           r5_lens_dyn_near, r5_lens_dyn_far);
                 break;
             }
             r5diag_log("focus: step cmd=%x s=%d nomove pos=%d st2=%d",
@@ -1649,15 +1670,17 @@ static void r5_focus_step_test_work()
             {
                 active_cmd = cmd;
                 moved_steps = 1;
-                r5diag_log("focus: moved amt2 cmd=%x from=%d to=%d",
-                           cmd, start, newpos);
+                r5diag_log("focus: moved amt2 cmd=%x from=%d to=%d dist=%d near=%d far=%d",
+                           cmd, start, newpos, lens_info.focus_dist,
+                           r5_lens_dyn_near, r5_lens_dyn_far);
                 if (!r5_focus_pos_stable(300, 2000))
                 {
                     NotifyBox(4000, "Focus test: not stable");
                     goto done;
                 }
-                r5diag_log("focus: settled amt2 cmd=%x pos=%d",
-                           cmd, lens_info.focus_pos);
+                r5diag_log("focus: settled amt2 cmd=%x pos=%d dist=%d near=%d far=%d",
+                           cmd, lens_info.focus_pos, lens_info.focus_dist,
+                           r5_lens_dyn_near, r5_lens_dyn_far);
                 break;
             }
             r5diag_log("focus: step amt2 cmd=%x nomove pos=%d st2=%d",
@@ -1713,9 +1736,13 @@ static void r5_focus_step_test_work()
         {
             if (!r5_focus_pos_stable(300, 2000))
                 break;
-            r5diag_log("focus: reverse moved r=%d pos=%d",
-                       r, lens_info.focus_pos);
-            if (lens_info.focus_pos == start)
+            r5diag_log("focus: reverse moved r=%d pos=%d dist=%d near=%d far=%d",
+                       r, lens_info.focus_pos, lens_info.focus_dist,
+                       r5_lens_dyn_near, r5_lens_dyn_far);
+            if (lens_info.focus_pos == start &&
+                (int) lens_info.focus_dist == start_dist &&
+                r5_lens_dyn_near == start_near &&
+                r5_lens_dyn_far == start_far)
             {
                 r5diag_log("focus: returned to start at r=%d", r);
                 break;
@@ -1729,8 +1756,9 @@ static void r5_focus_step_test_work()
         msleep(300);
     }
     r5_focus_log_factors("end");
-    r5diag_log("focus: done start=%d pos=%d first_cmd=%x steps=%d",
-               start, lens_info.focus_pos, active_cmd, moved_steps);
+    r5diag_log("focus: done start=%d pos=%d first_cmd=%x steps=%d dist=%d near=%d far=%d",
+               start, lens_info.focus_pos, active_cmd, moved_steps,
+               lens_info.focus_dist, r5_lens_dyn_near, r5_lens_dyn_far);
     beep();
     NotifyBox(4000, "Focus step test done");
 

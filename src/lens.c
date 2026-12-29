@@ -2237,6 +2237,8 @@ void _prop_lv_lens_request_update()
 /* Latest lens dynamic st2 byte (R5 focus probe reads it read-only to wait
  * until the lens is idle before the next drive request). */
 volatile uint8_t r5_lens_dyn_st2;
+volatile uint16_t r5_lens_dyn_near;
+volatile uint16_t r5_lens_dyn_far;
 
 PROP_HANDLER( PROP_LENS_DYNAMIC_DATA )
 {
@@ -2263,6 +2265,8 @@ PROP_HANDLER( PROP_LENS_DYNAMIC_DATA )
 
     const struct prop_lens_dynamic_data * const _dynamic = (void*) buf;
     r5_lens_dyn_st2 = _dynamic->st2;
+    r5_lens_dyn_near = _dynamic->focus_near;
+    r5_lens_dyn_far = _dynamic->focus_far;
     {
         /* Track every change of the focus-related fields, not only the first
          * few copies received at boot. This shows whether native AF (half
