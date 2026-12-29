@@ -51,6 +51,11 @@
 #define FEATURE_WAVEFORM
 #define FEATURE_VECTORSCOPE
 
+/* HDR exposure bracketing, first stage: M-mode Tv bracketing only.
+ * R5 shutter writes are 2-byte Code768 and are narrowly whitelisted;
+ * ISO/aperture/AE writes and the Bulb Timer path are not enabled yet. */
+#define FEATURE_HDR_BRACKETING
+
 /* Read-only R5 FaceYuv RAM probe. CONFIG_FACEYUV_LV is now enabled for
  * LCD photo mode only; EVF, movie, HDMI and display-dependent geometry
  * remain unverified and fall back to the old no-image layout. */

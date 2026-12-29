@@ -3057,6 +3057,29 @@ static int prop_set_rawaperture_approx(unsigned new_av)
     return 0;
 }
 
+#if defined(CONFIG_R5_221)
+/* R5 reports and accepts Tv as 2-byte Code768 (256 per 1/3 EV), as the
+ * camera logs showed (Tv len=2, e.g. 0x1800). The generic ML write path
+ * still sends its 4-byte raw 1/8-EV code. Convert here and let the R5
+ * property policy accept only this 2-byte Code768 form. */
+static void r5_prop_request_shutter(int shutter, int timeout)
+{
+    uint16_t code = (uint16_t) RAW_TV_TO_CODE768(shutter);
+    prop_request_change_wait(PROP_SHUTTER, &code, 2, timeout);
+#if defined(CONFIG_R5_SW12_PROBE)
+    {
+        static int diag_shutter_writes;
+        if (diag_shutter_writes < 24)
+        {
+            diag_shutter_writes++;
+            r5diag_log("expo: shutter raw=%d code=%04x read=%d",
+                       shutter, code, lens_info.raw_shutter);
+        }
+    }
+#endif
+}
+#endif
+
 static int prop_set_rawshutter(unsigned shutter)
 {
     // Canon likes numbers in 1/3 or 1/2-stop increments
@@ -3073,14 +3096,23 @@ static int prop_set_rawshutter(unsigned shutter)
     lens_wait_readytotakepic(64);
 
     int s0 = shutter;
+#if defined(CONFIG_R5_221)
+    r5_prop_request_shutter(shutter, 100);
+#else
     prop_request_change_wait( PROP_SHUTTER, &shutter, 4, 100);
+#endif
     
     if (lens_info.raw_shutter != s0 && !(CONTROL_BV && lv))
     {
         /* no confirmation? try set shutter 2 stops away from final value, and back */
         int sx = shutter > 128 ? shutter - 16 : shutter + 16;
+#if defined(CONFIG_R5_221)
+        r5_prop_request_shutter(sx, 100);
+        r5_prop_request_shutter(shutter, 100);
+#else
         prop_request_change_wait( PROP_SHUTTER, &sx, 4, 100);
         prop_request_change_wait( PROP_SHUTTER, &shutter, 4, 100);
+#endif
     }
     
     return lens_info.raw_shutter == s0;
@@ -3097,7 +3129,11 @@ static int prop_set_rawshutter_approx(unsigned shutter)
      * 
      * Let's first see what Canon firmware gives us.
      */
+#if defined(CONFIG_R5_221)
+    r5_prop_request_shutter(shutter, 100);
+#else
     prop_request_change_wait( PROP_SHUTTER, &shutter, 4, 100);
+#endif
     int delta = (int)lens_info.raw_shutter - (int)shutter;
     
     if (ABS(delta) == 2)
@@ -3105,7 +3141,11 @@ static int prop_set_rawshutter_approx(unsigned shutter)
         /* if we get a rounding error of 2, try altering the shutter speed by one;
          * it will most likely get it right this time */
         shutter -= SGN(delta);
+#if defined(CONFIG_R5_221)
+        r5_prop_request_shutter(shutter, 100);
+#else
         prop_request_change_wait( PROP_SHUTTER, &shutter, 4, 100);
+#endif
         delta = (int)lens_info.raw_shutter - (int)shutter;
     }
     
