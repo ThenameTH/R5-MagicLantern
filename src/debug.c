@@ -1389,6 +1389,11 @@ const char * temp_display_unit(void)
 #define FAHRENHEIT (EFIC_CELSIUS * 9 / 5 + 32)
 static MENU_UPDATE_FUNC(efictemp_display)
 {
+    if (!efic_temp)
+    {
+        MENU_SET_VALUE("n/a");
+        return;
+    }
     MENU_SET_VALUE(
         "%d C, %d F, %d raw",
         EFIC_CELSIUS, FAHRENHEIT, efic_temp

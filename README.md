@@ -1,17 +1,30 @@
 # Magic Lantern for Canon EOS R5 · Firmware 2.2.1
 
-Experimental Magic Lantern build for the original **Canon EOS R5** on **firmware 2.2.1**. It is based on Magic Lantern and the EOS R6 port by simoneluconi; the R5.221 platform adds the LUT Shelf and a touch-friendly Chinese menu UI.
+Experimental Magic Lantern build for the original **Canon EOS R5** on **firmware 2.2.1**. It is based on Magic Lantern and the EOS R6 port by simoneluconi; the R5.221 platform adds the LUT Shelf, a touch-friendly Chinese menu UI, and the 2026-12-30 feature pack (image-analysis overlays, exposure/HDR bracketing, Bulb Timer and focus stacking).
 
 > Unofficial and experimental. Not affiliated with Canon. Use only on an original EOS R5 running firmware 2.2.1. This software can hang the camera or trigger an error; keep a recovery card and back up your data.
 
 ## Status
 
 - **Target:** original EOS R5, Canon firmware **2.2.1 only**.
-- **Camera validation:** the LUT Shelf path was tested on an R5 2.2.1 — browsing and applying a LUT to `UserDef1`, updating `ACTIVE.TXT`, and taking JPEGs afterwards. The broader build is experimental.
+- **Camera validation:** the LUT Shelf path and the 2026-12-30 feature pack were tested on an R5 2.2.1 within the scopes documented in [Feature pack](docs/r5/FEATURE-PACK.md). The broader build is experimental.
 - **Scope:** main firmware for R5.221. R6-only high-level features are disabled, and optional modules are not part of this build.
 - **Not included:** Canon firmware/ROM dumps, card boot-flag tools, or third-party LUT blobs.
 
 ## Features
+
+### Feature pack (2026-12-30)
+
+Four hardware-tested feature groups are included on top of the base R5.221 build. Each is validated only in the scope listed here; see the [Feature pack guide](docs/r5/FEATURE-PACK.md) for menu paths, exact settings and limitations.
+
+- **Image-analysis overlays** — Zebras (with custom thresholds), Spotmeter, False Color, Waveform and Vectorscope over LiveView in **LCD photo 3:2** mode. EVF, movie, HDMI, RAW and playback geometry are not validated.
+- **Advanced Bracket (exposure/HDR)** — Exposure (Tv/Ae) bracketing in **M mode** using R5-native 2-byte shutter writes; 2 frames at 1 EV spacing tested with matching readback. ISO/aperture/AE/DOF/flash/Bulb bracketing remain out of scope.
+- **Bulb Timer** — dedicated **B/Bulb mode**, manual entry, single-shot drive; 3 s exposure tested. Automatic B-mode entry, M+B and timing calibration are not implemented.
+- **Focus stacking** — 3-frame LCD-photo stack tested (lens focus distance 79 → 85 → 92 cm). Requires an AF lens in One-Shot AF, Continuous AF off, single-shot drive, HDR off, and **shutter half-press reassigned to "Metering only"** in Canon's Customize Buttons. See the [Feature pack guide](docs/r5/FEATURE-PACK.md) for the exact menu settings. Automatic restoration to the starting focus is approximate.
+
+The Focus menu also includes a diagnostic `R5 Focus Step Test` entry; it is not needed for normal stacking. The new features write detailed diagnostics to `ML/LOGS/R5DIAG.TXT`.
+
+### Base build features
 
 - **LUT tab** in the Magic Lantern menu:
   - **LUT 胶片库** — full-screen card browser with touch and button navigation, category shelves, and film-canister art.
@@ -31,6 +44,8 @@ The camera must have **BootDisk enabled** and a boot-capable SD card prepared ou
 3. Copy the contents of the release's `card/` folder to the card root, keeping the `AUTOEXEC.BIN` and `ML/` layout.
 4. Insert the card, power on and open the Magic Lantern menu with the **Trash** button.
 5. Open **ML menu › LUT › LUT 胶片库**, select a card and press **SET** (or tap the centre card) to apply it.
+
+For the new feature pack, configure the camera and ML menus as described in [Feature pack](docs/r5/FEATURE-PACK.md). Focus stacking in particular needs the camera's shutter half-press AF moved off the shutter button; this is a Canon menu setting, not something the firmware can change on R5.
 
 LUT library data is user-supplied. The release contains the firmware and LUT Shelf UI assets, but not the third-party LUT blobs. Full details are in [Install](docs/r5/INSTALL.md).
 
@@ -54,6 +69,8 @@ See [Building](docs/r5/BUILDING.md) for details and packaging notes.
 ## Documentation
 
 - [Install and recovery](docs/r5/INSTALL.md)
+- [Feature pack (2026-12-30)](docs/r5/FEATURE-PACK.md)
+- [Release notes (2026-12-30)](docs/r5/RELEASE-NOTES-2026-12-30.md)
 - [LUT Shelf](docs/r5/LUT-SHELF.md)
 - [Building](docs/r5/BUILDING.md)
 - [Third-party notices](docs/r5/THIRD-PARTY-NOTICES.md)

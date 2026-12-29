@@ -7,6 +7,7 @@
 #include <consts.h>
 #include <lens.h>
 #include <version.h>
+#include "r5diag.h"
 
 #ifdef CONFIG_BATTERY_INFO
 
@@ -41,6 +42,7 @@ static int battery_level_transitions = 0;
 
 PROP_HANDLER(PROP_BATTERY_REPORT) // also in memory address 7D.203: 7AF60, length 96 bytes
 {
+    static int diag_logged;
     bat_info.level = buf[1] & 0xff;
     bat_info.performance = (buf[1] >> 8) & 0xff;
     bat_info.serial = (buf[5] & 0xff000000) + SWAP_ENDIAN(buf[6] << 8);
@@ -48,6 +50,13 @@ PROP_HANDLER(PROP_BATTERY_REPORT) // also in memory address 7D.203: 7AF60, lengt
     bat_info.expo = (buf[2] >> 8) & 0xffff; //expo taken with the battery 
     for (int i=0;i<MIN(bat_info.num_of_hist,6);i++) 
        if (bat_hist[i].serial == bat_info.serial) bat_info.act_hist = i+1;
+    if (!diag_logged)
+    {
+        diag_logged = 1;
+        r5diag_log("battery: report n=%d level=%d perf=%d serial=%08x",
+                   bat_info.num_of_batt, bat_info.level, bat_info.performance,
+                   (unsigned) bat_info.serial);
+    }
     // from buf[2] >> 24 : battery name (byte 11-...) LP-E6 or ???
 }
 
@@ -90,7 +99,7 @@ int GetBatteryDrainRate() // percents per hour
 // called every second
 void RefreshBatteryLevel_1Hz()
 {
-    static int k = 0;
+    static int k = 9; /* poll on the first call, then every 10 s */
     k++;
     
     if (k % 10 == 0 &&
@@ -131,9 +140,7 @@ MENU_UPDATE_FUNC(batt_display)
     int d = GetBatteryDrainRate();
     MENU_SET_VALUE(
         "%d%%, %dh%02dm, %d%%/h",
-        l, 0, 
-        r / 3600, (r % 3600) / 60,
-        d, 0
+        l, r / 3600, (r % 3600) / 60, d
     );
     MENU_SET_ICON(MNI_PERCENT, l);
 }

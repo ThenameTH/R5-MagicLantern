@@ -360,7 +360,19 @@ static inline int raw_steps_to_code768(int steps)
 }
 
 #define CODE768_TO_RAW_TV(code) (56 + code768_to_raw_steps(code))  /* 0 = 1 s, see APEX_TV */
+#ifdef CONFIG_R5_221
+/* R5 reports the nominal f/2.8 stop as Code768 0x0930, exactly half an
+ * eighth-EV step. The generic half-up rounding turns that into raw 33 and
+ * displays f/2.9. Ties toward the wider aperture keep Canon's f/2.8 (and
+ * the lens AVO limit) without changing the ordinary 1/3 stops. */
+static inline int code768_to_raw_steps_av(int code)
+{
+    return code >= 0 ? (code + 47) / 96 : -((47 - code) / 96);
+}
+#define CODE768_TO_RAW_AV(code) (8 + code768_to_raw_steps_av(code)) /* 0 = f/1.0, see APEX_AV */
+#else
 #define CODE768_TO_RAW_AV(code) (8 + code768_to_raw_steps(code))   /* 0 = f/1.0, see APEX_AV */
+#endif
 #define CODE768_TO_RAW_SV(code) (32 + code768_to_raw_steps(code))  /* 0x0F00 = ISO 100, see APEX_SV */
 #define RAW_TV_TO_CODE768(raw)  raw_steps_to_code768((int)(raw) - 56)
 #define RAW_AV_TO_CODE768(raw)  raw_steps_to_code768((int)(raw) - 8)

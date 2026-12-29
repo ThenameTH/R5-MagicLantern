@@ -15,6 +15,13 @@
  * A lot of PROP_LENS_STATIC_DATA can be decoded via `readid` evshell function.
  * Some can be decoded via ShootingInfoEx (models like SX70 don't have readid...)
  *
+ * R5 2.2.1: the ROM registers/copies PROP_LENS_DYNAMIC_DATA with 0x90
+ * bytes (and static data with 0x1D0). The R6.190 layout below had only
+ * 0x8C bytes, so the length check in src/lens.c dropped every R5
+ * dynamic callback and focal length / focus distance stayed at zero.
+ * The fields src/lens.c reads are at the same offsets as in R6.190;
+ * R5 2.2.1's extra word is appended to the struct.
+ *
  * R6 1.9.0 layouts (ROM 1.9.0):
  *  - sizes: PROP_LENS_DYNAMIC_DATA is registered with 0x8C bytes (0xE058A96A),
  *    PROP_LENS_STATIC_DATA with 0x1D0 (0xE058A8EC); Canon also prints them
@@ -183,9 +190,10 @@ struct prop_lens_dynamic_data {
         uint32_t                LENSEr;           // 0x80
         uint32_t               _unk_09;           // 0x84
         uint32_t               _unk_0a;           // 0x88
+        uint32_t               _unk_0b;           // 0x8C: R5 2.2.1 has 0x90 bytes
 };
 
-SIZE_CHECK_STRUCT( prop_lens_dynamic_data, 0x8C );
+SIZE_CHECK_STRUCT( prop_lens_dynamic_data, 0x90 );
 
 /* offsets of the fields src/lens.c reads, and a few anchors of the shifted part */
 #define LENS_OFFSET_CHECK(s, f, o) \

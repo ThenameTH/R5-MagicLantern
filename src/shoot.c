@@ -43,6 +43,10 @@
 #include "focus.h"
 #include "picstyle.h"
 #include "imgconv.h"
+
+#ifdef CONFIG_R5_SW12_PROBE
+#include "r5diag.h"
+#endif
 #include "fps.h"
 #include "lvinfo.h"
 #include "powersave.h"
@@ -2685,21 +2689,35 @@ void ensure_bulb_mode()
 
     AcquireRecursiveLock(shoot_task_rlock, 0);
 
-    #ifdef CONFIG_SEPARATE_BULB_MODE
+#if defined(CONFIG_R5_221)
+        /* R5 manual-B first stage: the camera must already be in Bulb mode
+         * (checked in bulb_take_pic). R5's Bulb Tv sentinel is 0xDF00,
+         * not the legacy 4-byte value 12, and automatic mode switching is
+         * not enabled yet. Skip the legacy SHUTTER/AUTO writes. */
+#elif defined(CONFIG_SEPARATE_BULB_MODE)
         int a = lens_info.raw_aperture;
         set_shooting_mode(SHOOTMODE_BULB);
         if (get_expsim() == 2) set_expsim(1);
         lens_set_rawaperture(a);
-    #else
+#else
         if (shooting_mode != SHOOTMODE_M)
             set_shooting_mode(SHOOTMODE_M);
         int shutter = SHUTTER_BULB;
         prop_request_change( PROP_SHUTTER, &shutter, 4 );
         prop_request_change( PROP_SHUTTER_AUTO, &shutter, 4 );  /* todo: is this really needed? */
-    #endif
+#endif
     
+#if defined(CONFIG_R5_221)
+    /* R5's display_idle() includes GUI constraints that are not reliable in
+     * B mode. Do not block a long exposure forever; the Bulb Timer trigger
+     * already checks LV/job state explicitly. */
+    SetGUIRequestMode(0);
+    for (int i = 0; i < 20 && !display_idle(); i++)
+        msleep(100);
+#else
     SetGUIRequestMode(0);
     while (!display_idle()) msleep(100);
+#endif
 
     ReleaseRecursiveLock(shoot_task_rlock);
 
@@ -2735,6 +2753,25 @@ bulb_take_pic(int duration)
 
     int canceled = 0;
 #ifdef CONFIG_BULB
+#if defined(CONFIG_R5_221)
+    if (!is_bulb_mode())
+    {
+        NotifyBox(2000, "Bulb mode required");
+#ifdef CONFIG_R5_SW12_PROBE
+        {
+            static int diag_not_bulb;
+            if (diag_not_bulb < 4)
+            {
+                diag_not_bulb++;
+                r5diag_log("bulb: refused not in B mode mode=%d tv=%d",
+                           shooting_mode, lens_info.raw_shutter);
+            }
+        }
+#endif
+        ReleaseRecursiveLock(shoot_task_rlock);
+        return 1;
+    }
+#endif
     extern int ml_taking_pic;
     if (ml_taking_pic)
     {
@@ -2751,7 +2788,9 @@ bulb_take_pic(int duration)
     );
 
     duration = MAX(duration, BULB_MIN_EXPOSURE) + BULB_EXPOSURE_CORRECTION;
+#if !defined(CONFIG_R5_221)
     int s0r = lens_info.raw_shutter; // save settings (for restoring them back)
+#endif
     int m0r = shooting_mode;
 
     ensure_bulb_mode();
@@ -2885,8 +2924,10 @@ bulb_take_pic(int duration)
     lens_wait_readytotakepic(64);
     lens_cleanup_af();
     if (d0 >= 0) lens_set_drivemode(d0);
+#if !defined(CONFIG_R5_221)
     prop_request_change( PROP_SHUTTER, &s0r, 4 );
     prop_request_change( PROP_SHUTTER_AUTO, &s0r, 4);
+#endif
     set_shooting_mode(m0r);
     msleep(200);
     
@@ -5146,6 +5187,16 @@ void intervalometer_stop()
     if (intervalometer_running)
     {
         intervalometer_running = 0;
+#ifdef CONFIG_R5_SW12_PROBE
+        {
+            static int diag_stops;
+            if (diag_stops < 4)
+            {
+                diag_stops++;
+                r5diag_log("interval: stop pictures=%d", intervalometer_pictures_taken);
+            }
+        }
+#endif
         NotifyBox(2000, "Intervalometer stopped.");
         interval_create_script(DCIM_WRAP(get_shooting_card()->file_number - intervalometer_pictures_taken + 1));
         //~ display_on();
@@ -5188,6 +5239,16 @@ static void intervalometer_check_trigger()
                             beep();
                             redraw();
                             intervalometer_running = 1;
+#ifdef CONFIG_R5_SW12_PROBE
+                            {
+                                static int diag_starts;
+                                if (diag_starts < 4)
+                                {
+                                    diag_starts++;
+                                    r5diag_log("interval: half-shutter start %d", diag_starts);
+                                }
+                            }
+#endif
                             while (get_halfshutter_pressed()) msleep(100);
                         }
                     }
@@ -5528,6 +5589,49 @@ shoot_task( void* unused )
         /* when we received a message, redraw immediately */
         if (k%5 == 0 || !err) misc_shooting_info();
 
+#if defined(CONFIG_R5_221) && defined(CONFIG_R5_FOCUS_STEP_TEST)
+        {
+            /* Read-only observation of the R5 DAF VdStable gate and the
+             * secondary FocusDrivePermit state, logged on every change
+             * (including idle, half-press and AF). Never written. */
+            static uint32_t diag_gate_last = 0xFFFFFFFFu;
+            static int diag_gate_changes;
+            uint32_t gate = *(volatile uint32_t *)(uintptr_t) 0x120BC;
+            if (gate != diag_gate_last)
+            {
+                if (diag_gate_changes < 160)
+                {
+                    diag_gate_changes++;
+                    r5diag_log("gate: main=%d half=%d lv=%d menu=%d sec=%08x secC=%08x",
+                               (int) gate, get_halfshutter_pressed(), lv,
+                               gui_menu_shown(),
+                               *(volatile uint32_t *)(uintptr_t) 0x1F358,
+                               *(volatile uint32_t *)(uintptr_t) 0x1F364);
+                }
+                diag_gate_last = gate;
+            }
+            /* Read-only: LensIf "open" flag (0x11DE4) and CamifCom busy
+             * (0x100C), logged on change so half-press / AF / idle states
+             * can be compared without writing anything. */
+            static uint32_t diag_if_last = 0xFFFFFFFFu;
+            static int diag_if_changes;
+            uint32_t open = *(volatile uint32_t *)(uintptr_t) 0x11DE4;
+            uint32_t cam = *(volatile uint32_t *)(uintptr_t) 0x100C;
+            uint32_t ifsig = (open ? 1u : 0u) | (cam ? 2u : 0u);
+            if (ifsig != diag_if_last)
+            {
+                if (diag_if_changes < 160)
+                {
+                    diag_if_changes++;
+                    r5diag_log("lensif: open=%08x cam=%08x half=%d lv=%d menu=%d",
+                               open, cam, get_halfshutter_pressed(), lv,
+                               gui_menu_shown());
+                }
+                diag_if_last = ifsig;
+            }
+        }
+#endif
+
 #if defined(CONFIG_MODULES)
         module_exec_cbr(CBR_SHOOT_TASK);
 #endif
@@ -5634,14 +5738,41 @@ shoot_task( void* unused )
         #endif
         
         #ifdef FEATURE_BULB_TIMER
+#if defined(CONFIG_R5_221)
+        static int r5_bulb_was_ready_not_pressed = 0;
+        int r5_bulb_pressed = get_halfshutter_pressed();
+        int r5_bulb_ready = bulb_timer && is_bulb_mode() && !gui_menu_shown()
+                            && lv && !RECORDING && job_state_ready_to_take_pic();
+        int r5_bulb_trigger = r5_bulb_was_ready_not_pressed && r5_bulb_ready && r5_bulb_pressed;
+        r5_bulb_was_ready_not_pressed = r5_bulb_ready && !r5_bulb_pressed;
+#if defined(CONFIG_R5_SW12_PROBE)
+        {
+            static int prev_half = 0;
+            static int diag_half;
+            if (r5_bulb_pressed && !prev_half && diag_half < 8)
+            {
+                diag_half++;
+                r5diag_log("bulb: half mode=%d timer=%d bulb=%d menu=%d idle=%d lv=%d ready=%d drive=%d gui=%d lvdisp=%d",
+                           shooting_mode, bulb_timer, is_bulb_mode(), gui_menu_shown(),
+                           display_idle(), lv, job_state_ready_to_take_pic(),
+                           drive_mode, CURRENT_GUI_MODE, lv_disp_mode);
+            }
+            prev_half = r5_bulb_pressed;
+        }
+#endif
+#endif
         if (bulb_timer && is_bulb_mode() && !gui_menu_shown())
         {
+#if defined(CONFIG_R5_221)
+            int trigger_condition = r5_bulb_trigger;
+#else
             // look for a transition of half-shutter during idle state
             static int was_idle_not_pressed = 0;
             int is_idle_not_pressed = !get_halfshutter_pressed() && display_idle();
             int is_idle_and_pressed = get_halfshutter_pressed() && display_idle();
             int trigger_condition = was_idle_not_pressed && is_idle_and_pressed;
             was_idle_not_pressed = is_idle_not_pressed;
+#endif
             if (trigger_condition)
             {
                 info_led_on();
@@ -5653,6 +5784,17 @@ shoot_task( void* unused )
                 }
                 if (!get_halfshutter_pressed() || !job_state_ready_to_take_pic()) { info_led_off(); continue; }
                 
+#if defined(CONFIG_R5_221)
+                /* R5 first test: drive-mode writes are still blocked, so
+                 * require single drive instead of risking a burst. */
+                if (drive_mode != DRIVE_SINGLE)
+                {
+                    NotifyBox(2000, "Bulb Timer: set single drive");
+                    info_led_off();
+                    continue;
+                }
+#endif
+
                 beep();
                 info_led_blink(1,50,50); // short blink so you know bulb timer was triggered
                 info_led_on();
@@ -5668,7 +5810,12 @@ shoot_task( void* unused )
                 NotifyBox(2000, "[2s] Bulb timer: %s", format_time_hours_minutes_seconds(d));
                 info_led_on();
                 wait_till_next_second();
+#if defined(CONFIG_R5_221)
+                if (get_halfshutter_pressed() || !lv || RECORDING || gui_menu_shown() ||
+                    m0 != shooting_mode || !job_state_ready_to_take_pic())
+#else
                 if (get_halfshutter_pressed() || !display_idle() || m0 != shooting_mode || !job_state_ready_to_take_pic()) 
+#endif
                 {
                     NotifyBox(2000, "Bulb timer canceled.");
                     info_led_off();
@@ -5677,14 +5824,50 @@ shoot_task( void* unused )
                 NotifyBox(2000, "[1s] Bulb timer: %s", format_time_hours_minutes_seconds(d));
                 info_led_on();
                 wait_till_next_second();
+#if defined(CONFIG_R5_221)
+                if (get_halfshutter_pressed() || !lv || RECORDING || gui_menu_shown() ||
+                    m0 != shooting_mode || !job_state_ready_to_take_pic())
+#else
                 if (get_halfshutter_pressed() || !display_idle() || m0 != shooting_mode || !job_state_ready_to_take_pic()) 
+#endif
                 {
                     NotifyBox(2000, "Bulb timer canceled.");
                     info_led_off();
                     continue;
                 }
                 info_led_off();
+#if defined(CONFIG_R5_221)
+                /* The countdown can be interrupted or the camera controls
+                 * changed by the user; recheck before starting a long hold. */
+                if (!is_bulb_mode() || drive_mode != DRIVE_SINGLE)
+                {
+                    NotifyBox(2000, "Bulb Timer: select Bulb + single drive");
+                    continue;
+                }
+#endif
+#ifdef CONFIG_R5_SW12_PROBE
+                {
+                    static int diag_bulb_starts;
+                    if (diag_bulb_starts < 4)
+                    {
+                        diag_bulb_starts++;
+                        r5diag_log("bulb: start duration=%d drive=%d mode=%d",
+                                   d, drive_mode, shooting_mode);
+                    }
+                }
+#endif
+                int t_bulb_start = get_ms_clock();
                 bulb_take_pic(d * 1000);
+#ifdef CONFIG_R5_SW12_PROBE
+                {
+                    static int diag_bulb_done;
+                    if (diag_bulb_done < 4)
+                    {
+                        diag_bulb_done++;
+                        r5diag_log("bulb: done elapsed=%d", get_ms_clock() - t_bulb_start);
+                    }
+                }
+#endif
             }
         }
         #endif

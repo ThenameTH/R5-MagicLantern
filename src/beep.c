@@ -6,6 +6,7 @@
 #define _beep_c_
 #include "property.h"
 #include "cache_hacks.h"
+#include "r5diag.h"
 
 extern int gui_state;
 extern int file_number;
@@ -25,11 +26,22 @@ extern void SetAudioVolumeOut(int volume);
 #define BEEP_SHORT 0
 #define BEEP_WAV -2
 #define BEEP_CUSTOM_LEN_FREQ -3
+#define BEEP_CUSTOM_PCM -4
 
 // positive values: X beeps
 static int beep_type = 0;
 static int record_flag = 0;
 static char* record_filename = 0;
+
+#ifdef CONFIG_BEEP_SE
+/* One-shot PCM buffer owned by the caller (used for the shutter sound). */
+static int16_t *custom_pcm_buf;
+static int custom_pcm_samples;
+static int custom_pcm_rate;
+static volatile int custom_pcm_work;       /* a semaphore token is for the shutter PCM */
+static volatile int custom_pcm_active;     /* the beep task owns the PCM channel */
+static volatile unsigned int custom_pcm_requests; /* increment to retrigger */
+#endif
 
 static int beep_custom_duration;
 static int beep_custom_frequency;
@@ -193,6 +205,83 @@ static void play_beep_ex(int16_t* buf, int N, int sample_rate)
         SE_BeepStop(1);
     }
     beep_playing = 0;
+}
+
+/* One preemptible pass of the shutter PCM.  target is the request count this
+ * pass represents; if another shutter release arrives we stop the current
+ * playback and the caller starts the WAV again from the beginning. */
+static int play_beep_custom_once(int16_t * buf, int N, int sample_rate,
+                                 unsigned int target)
+{
+    if ((uint32_t) buf < 0x40000000 || (uint32_t) buf >= 0xC0000000)
+        return 0;
+    if (sample_rate != 48000 && sample_rate != 24000)
+        return 0;
+    if (!MEM(SE_BEEP_OBJ))
+        return 0;
+
+    struct se_beep_req req = {
+        .kind       = 1,
+        .pcm        = buf,
+        .pcm_size   = N * 2,
+        .rate_khz   = sample_rate / 1000,
+        .bits       = 16,
+        .channels   = 1,
+    };
+
+    /* If the channel was still finishing a stopped sound, a newer shutter
+     * release during that wait supersedes this one. */
+    SE_PlayPWMWait(1);
+    if (custom_pcm_requests != target)
+        return 0;
+
+    SE_BeepStart(0, &req);
+
+    int t0 = get_ms_clock();
+    while (se_pcm_state() == 0 && get_ms_clock() - t0 < 3000)
+        msleep(5);
+
+    int duration_ms = N * 1000 / sample_rate + 500;
+    t0 = get_ms_clock();
+    while (!se_pcm_idle() && get_ms_clock() - t0 < duration_ms)
+    {
+        if (custom_pcm_requests != target)
+        {
+            SE_BeepStop(1);
+            return 1;
+        }
+        msleep(5);
+    }
+    if (!se_pcm_idle())
+        SE_BeepStop(1);
+    return 1;
+}
+
+/* Keep ownership while a burst is running.  Only the first request gives the
+ * beep semaphore; every later release just increments custom_pcm_requests.
+ * Thus fio_malloc() stays out of the property handler and no semaphore tokens
+ * accumulate. */
+static void play_custom_pcm_loop(void)
+{
+    for (;;)
+    {
+        uint32_t old = cli();
+        unsigned int target = custom_pcm_requests;
+        sei(old);
+
+        play_beep_custom_once(custom_pcm_buf, custom_pcm_samples,
+                              custom_pcm_rate, target);
+
+        old = cli();
+        if (custom_pcm_requests == target)
+        {
+            beep_playing = 0;
+            custom_pcm_active = 0;
+            sei(old);
+            break;
+        }
+        sei(old);
+    }
 }
 
 static void play_beep(int16_t* buf, int N)
@@ -700,6 +789,47 @@ static void generate_beep_tone(int16_t* buf, int N, int freq, int wavetype)
 
 static struct semaphore * beep_sem;
 
+#ifdef CONFIG_BEEP_SE
+/* Queue a 16-bit mono PCM buffer on the existing beep task.  The buffer
+ * must stay valid until playback has finished (fio_malloc DMA memory). */
+int beep_queue_wav_pcm(int16_t *buf, int samples, int sample_rate)
+{
+    extern int ml_started;
+    if (!buf || samples <= 0) return 0;
+    if (sample_rate != 48000 && sample_rate != 24000) return 0;
+    /* The shutter property handler may run before beep_init()/beep_task():
+     * never wake a non-existent task or touch the audio object during boot. */
+    if (!beep_sem || !ml_started) return 0;
+    if (!MEM(SE_BEEP_OBJ)) return 0;
+    if (!is_safe_to_beep()) return 0;
+
+    uint32_t old = cli();
+    if (beep_playing)
+    {
+        if (!custom_pcm_active)
+        {
+            sei(old);
+            return 0;
+        }
+        custom_pcm_requests++;
+        sei(old);
+        return 1;
+    }
+
+    custom_pcm_buf = buf;
+    custom_pcm_samples = samples;
+    custom_pcm_rate = sample_rate;
+    beep_type = BEEP_CUSTOM_PCM;
+    custom_pcm_active = 1;
+    custom_pcm_work = 1;
+    custom_pcm_requests++;
+    beep_playing = 1;
+    sei(old);
+    give_semaphore(beep_sem);
+    return 1;
+}
+#endif
+
 static void play_test_tone()
 {
     if (!is_safe_to_beep()) return;
@@ -819,7 +949,18 @@ static void beep_task()
         /* don't interrupt long recording / wav playback tasks */
         /* also beep calls should not block while recording, so they get dropped */
         if (beep_playing)
+        {
+#ifdef CONFIG_BEEP_SE
+            uint32_t old = cli();
+            int custom_pending = custom_pcm_work;
+            int busy = beep_playing;
+            sei(old);
+            if (busy && !custom_pending)
+                continue;
+#else
             continue;
+#endif
+        }
         #ifdef FEATURE_WAV_RECORDING
         if (audio_recording)
             continue;
@@ -835,6 +976,20 @@ static void beep_task()
             continue;
         }
         
+#ifdef CONFIG_BEEP_SE
+        if (custom_pcm_work)
+        {
+            uint32_t old = cli();
+            custom_pcm_work = 0;
+            sei(old);
+            play_custom_pcm_loop();
+        }
+        else if (beep_type == BEEP_CUSTOM_PCM)
+        {
+            /* Stale type without a custom semaphore token: ignore. */
+        }
+        else
+#endif
         if (beep_type == BEEP_WAV)
         {
             #ifdef FEATURE_WAV_RECORDING
@@ -1264,6 +1419,7 @@ void Load_ASIFDMAADC(){
 
 static void beep_init()
 {
+    r5diag_log("beep: init begin");
 #ifdef FEATURE_WAV_RECORDING
     wav_buf[0] = fio_malloc(WAV_BUF_SIZE);
     wav_buf[1] = fio_malloc(WAV_BUF_SIZE);
@@ -1274,7 +1430,9 @@ static void beep_init()
 #endif
 
     beep_sem = create_named_semaphore("beep_sem", SEM_CREATE_LOCKED);
+    r5diag_log("beep: semaphore=%08x; adding menu", (unsigned)(uintptr_t) beep_sem);
     menu_add("Audio", beep_menus, COUNT(beep_menus));
+    r5diag_log("beep: init done");
 
 #ifdef FEATURE_WAV_RECORDING
     find_next_wav(0,1);
@@ -1316,4 +1474,3 @@ void WAV_StopRecord(){};
 void beep_custom(int duration, int frequency, int wait) {}
 
 #endif
-

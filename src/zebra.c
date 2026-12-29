@@ -38,12 +38,20 @@
 #include "raw.h"
 #include "shoot.h"
 #include "focus.h"
+#include "r5diag.h"
 #include "lvinfo.h"
 #include "powersave.h"
 
 #include "imgconv.h"
 #include "falsecolor.h"
 #include "histogram.h"
+
+#ifdef CONFIG_FACEYUV_PROBE
+void r5_faceyuv_probe(void);
+#endif
+#ifdef CONFIG_R5_SW12_PROBE
+void r5_sw12_probe_poll(void);
+#endif
 
 /* todo: move battery stuff in battery.c */
 #include "battery.h"
@@ -4261,11 +4269,29 @@ void update_lv_fps() // to be called every 10 seconds
 static void
 livev_hipriority_task( void* unused )
 {
+    r5diag_log("lv: hiprio task entered");
     msleep(1000);
+    r5diag_log("lv: hiprio task awake");
+
+#ifdef FEATURE_GLOBAL_DRAW
+    int diag_overlay_active = 0;
+    int diag_overlay_activations = 0;
+#endif
     
     #ifdef FEATURE_CROPMARKS
     find_cropmarks();
+    r5diag_log("overlay: cropmarks=%d init=%d global.draw=%d crop.enable=%d idx=%d",
+               num_cropmarks, cropmarks_initialized, global_draw,
+               crop_enabled, crop_index);
+    /* GLOBAL_DRAW may already be active here before the task's first
+     * iteration; set the initial redraw state without waiting for a mode
+     * or menu transition. */
+    crop_set_dirty(10);
     #endif
+#ifdef FEATURE_GLOBAL_DRAW
+    lens_display_set_dirty();
+    vram_params_set_dirty();
+#endif
     
     #ifdef FEATURE_LV_DISPLAY_PRESETS
     update_disp_mode_bits_from_params();
@@ -4275,6 +4301,18 @@ livev_hipriority_task( void* unused )
     {
         //~ vsync(&YUV422_LV_BUFFER_DISPLAY_ADDR);
         fps_ticks++;
+
+#ifdef CONFIG_R5_SW12_PROBE
+        {
+            static int sw12_probe_ms;
+            int now = get_ms_clock();
+            if ((int) (now - sw12_probe_ms) >= 50)
+            {
+                sw12_probe_ms = now;
+                r5_sw12_probe_poll();
+            }
+        }
+#endif
 
         while (is_mvr_buffer_almost_full())
         {
@@ -4290,12 +4328,21 @@ livev_hipriority_task( void* unused )
         
         if (!zebra_should_run())
         {
+#ifdef FEATURE_GLOBAL_DRAW
+            diag_overlay_active = 0;
+#endif
             while (clearscreen == 1 && (get_halfshutter_pressed() || dofpreview)) msleep(100);
             while (RECORDING_H264_STARTING) msleep(100);
             if (!zebra_should_run())
             {
                 digic_zebra_cleanup();
-                if (lv && !gui_menu_shown()) redraw();
+                if (lv && !gui_menu_shown())
+                {
+                    static int diag_redraws;
+                    if (diag_redraws++ < 16)
+                        r5diag_log("lv: hiprio redraw %d", diag_redraws);
+                    redraw();
+                }
                 #ifdef CONFIG_COMPOSITOR_DEDICATED_LAYER
                 /* LiveView already stopped (Canon's menu, playback): Canon's
                  * screens don't cover our own layer, so clear it here, after
@@ -4337,6 +4384,40 @@ livev_hipriority_task( void* unused )
                 continue;
             }
         }
+#ifdef FEATURE_GLOBAL_DRAW
+        if (!diag_overlay_active)
+        {
+            diag_overlay_active = 1;
+            if (diag_overlay_activations < 4)
+            {
+                diag_overlay_activations++;
+                r5diag_log("lv: overlay active %d lv=%d disp=%d draw=%d crop=%d idx=%d marks=%d dirty=%d",
+                           diag_overlay_activations, lv, lv_disp_mode, global_draw,
+                           crop_enabled, crop_index, num_cropmarks, crop_dirty);
+#if defined(CONFIG_R5_221) && defined(CONFIG_FACEYUV_LV)
+                {
+                    struct vram_info * vi = get_yuv422_vram();
+                    r5diag_log("lv: img expsim=%d gain=%d luma=%d vram=%08x %dx%d",
+                               get_expsim(), get_digic_iso_gain_photo(),
+                               lv_luma_is_accurate(),
+                               vi ? (uint32_t) vi->vram : 0,
+                               vi ? vi->width : 0, vi ? vi->height : 0);
+                }
+#endif
+            }
+        }
+#endif
+#ifdef CONFIG_FACEYUV_PROBE
+        {
+            static int fy_probe_ms;
+            int now = get_ms_clock();
+            if ((int) (now - fy_probe_ms) >= 1000)
+            {
+                fy_probe_ms = now;
+                r5_faceyuv_probe();
+            }
+        }
+#endif
         #if 0
         draw_cropmark_area(); // just for debugging
         struct vram_info * lv = get_yuv422_vram();
@@ -4809,6 +4890,9 @@ static void zebra_init()
     #ifdef FEATURE_CROPMARKS
     menu_add( "Overlay", cropmarks_menu, COUNT(cropmarks_menu) );
     #endif
+#ifdef FEATURE_GLOBAL_DRAW
+    r5diag_log("overlay: menus registered");
+#endif
 }
 
 INIT_FUNC(__FILE__, zebra_init);

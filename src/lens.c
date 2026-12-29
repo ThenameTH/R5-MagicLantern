@@ -43,6 +43,60 @@
 #include "lvinfo.h"
 #include "string.h"
 #include "powersave.h"
+#include "r5diag.h"
+
+#if defined(CONFIG_DIGIC_8X)
+extern volatile uint8_t r5_lens_dyn_st2;
+extern volatile uint16_t r5_lens_dyn_near;
+extern volatile uint16_t r5_lens_dyn_far;
+#endif
+int r5_focus_last_signed_steps;
+
+
+/* Limited runtime diagnostics for the R5 LiveView info bar. They show
+ * the raw Canon property length/value, plus the mode ML currently
+ * believes, and stop after a few changes per property. Read-only. */
+struct r5_prop_diag_state
+{
+    uint32_t last;
+    unsigned int count;
+};
+
+static void r5_diag_prop(const char * name, struct r5_prop_diag_state * state,
+                         const uint32_t * buf, int len)
+{
+    if (state->count >= 4)
+        return;
+
+    uint32_t value;
+    if (len >= 4)
+        value = buf[0];
+    else if (len >= 2)
+        value = (uint16_t) buf[0];
+    else if (len >= 1)
+        value = buf[0] & 0xFF;
+    else
+        value = 0xFFFFFFFFu;
+
+    if (state->count && value == state->last)
+        return;
+
+    state->last = value;
+    state->count++;
+    r5diag_log("prop: %s len=%d v=%08x mode=%d custom=%d",
+               name, len, (unsigned) value,
+               shooting_mode, shooting_mode_custom);
+}
+
+static struct r5_prop_diag_state r5_diag_iso;
+static struct r5_prop_diag_state r5_diag_iso_auto;
+static struct r5_prop_diag_state r5_diag_shutter;
+static struct r5_prop_diag_state r5_diag_shutter_auto;
+static struct r5_prop_diag_state r5_diag_aperture;
+static struct r5_prop_diag_state r5_diag_aperture_auto;
+static struct r5_prop_diag_state r5_diag_wb_mode;
+static struct r5_prop_diag_state r5_diag_wb_gm;
+static struct r5_prop_diag_state r5_diag_wb_ba;
 
 
 // exact ISO values would break the feature of coloring ISO's :)
@@ -824,6 +878,152 @@ lens_focus(
     stepsize = COERCE(stepsize, -3, 3);
     int focus_cmd = stepsize;
     if (stepsize < 0) focus_cmd = 0x8000 - stepsize;
+
+#if defined(CONFIG_R5_221)
+    /* R5: no PROP_LV_FOCUS_DONE. Each request produces a bounded pulse
+     * step; small steps accumulate and only near/far/focus_dist change
+     * (focusPos often stays on the same coarse index). Send all num_steps
+     * requests one at a time while the lens st2 is idle, then verify that
+     * the focus range changed and let it settle. */
+    {
+        int old_pos = lens_info.focus_pos;
+        int old_dist = (int) lens_info.focus_dist;
+        uint16_t old_near = r5_lens_dyn_near;
+        uint16_t old_far = r5_lens_dyn_far;
+        int sent = 0;
+        int ready_fail = 0;
+        int moved = 0;
+        int used_cmd = focus_cmd;
+        int dir = (stepsize < 0) ? -1 : 1;
+        int base_amp = ABS(stepsize);
+        if (base_amp < 1) base_amp = 1;
+        if (base_amp > 3) base_amp = 3;
+        int per_amp = MAX(num_steps, 4);
+
+        /* Adaptive: the R5 remote path (speed 0) can move very little per
+         * request, especially at close focus where near/far resolution is
+         * coarse. Send up to per_amp requests at the requested amplitude,
+         * then escalate amplitude to 2 and 3 (each up to per_amp requests),
+         * stopping at the first detected focus change. */
+        for (int amp = base_amp; amp <= 3 && !moved && !ready_fail; amp++)
+        {
+            int32_t cmd = (dir < 0) ? (0x8000 + amp) : amp;
+            used_cmd = cmd;
+            r5diag_log("focus: seq phase amp=%d cmd=%x per=%d sent=%d",
+                       amp, cmd, per_amp, sent);
+            for (int k = 0; k < per_amp && !moved; k++)
+            {
+                if (!(lv && !mirror_down && lens_info.job_state == 0))
+                    break;
+                int tw = get_ms_clock();
+                while (get_ms_clock() - tw < 1500)
+                {
+                    if (!lv) break;
+                    if (*(volatile uint32_t *)(uintptr_t) 0x120BC &&
+                        *(volatile uint32_t *)(uintptr_t) 0x11DE4 &&
+                        !*(volatile uint32_t *)(uintptr_t) 0x100C)
+                        break;
+                    msleep(20);
+                }
+                if (!(*(volatile uint32_t *)(uintptr_t) 0x120BC &&
+                      *(volatile uint32_t *)(uintptr_t) 0x11DE4 &&
+                      !*(volatile uint32_t *)(uintptr_t) 0x100C))
+                {
+                    ready_fail = 1;
+                    break;
+                }
+                info_led_on();
+                int tsend = get_ms_clock();
+                prop_request_change(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4);
+                sent++;
+                int ts = get_ms_clock();
+                while (get_ms_clock() - ts < 1000 && r5_lens_dyn_st2)
+                    msleep(20);
+                while (get_ms_clock() - ts < 400)
+                {
+                    if (lens_info.focus_pos != old_pos ||
+                        (int) lens_info.focus_dist != old_dist ||
+                        r5_lens_dyn_near != old_near ||
+                        r5_lens_dyn_far != old_far)
+                    {
+                        moved = 1;
+                        break;
+                    }
+                    msleep(20);
+                }
+                if (moved)
+                    break;
+                int elapsed = get_ms_clock() - tsend;
+                if (elapsed < 300)
+                    msleep(300 - elapsed);
+                if (!lv || is_manual_focus() || is_continuous_af())
+                    break;
+            }
+        }
+
+        if (!moved)
+        {
+            int tm = get_ms_clock();
+            while (get_ms_clock() - tm < 800)
+            {
+                if (lens_info.focus_pos != old_pos ||
+                    (int) lens_info.focus_dist != old_dist ||
+                    r5_lens_dyn_near != old_near ||
+                    r5_lens_dyn_far != old_far)
+                {
+                    moved = 1;
+                    break;
+                }
+                msleep(50);
+            }
+        }
+        r5_focus_last_signed_steps = dir * sent;
+
+        if (!moved)
+        {
+            r5diag_log("focus: seq nomove cmd=%x requested=%d sent=%d ready_fail=%d pos=%d dist=%d near=%d far=%d",
+                       used_cmd, num_steps, sent, ready_fail, lens_info.focus_pos,
+                       lens_info.focus_dist, r5_lens_dyn_near, r5_lens_dyn_far);
+            lv_focus_error = 1;
+        }
+        else
+        {
+            int t0 = get_ms_clock();
+            int last = t0;
+            int lp = lens_info.focus_pos, ld = (int) lens_info.focus_dist;
+            uint16_t ln = r5_lens_dyn_near, lf = r5_lens_dyn_far;
+            while (get_ms_clock() - t0 < 2000)
+            {
+                msleep(50);
+                if (!lv) break;
+                if (lp != lens_info.focus_pos || ld != (int) lens_info.focus_dist ||
+                    ln != r5_lens_dyn_near || lf != r5_lens_dyn_far)
+                {
+                    lp = lens_info.focus_pos;
+                    ld = (int) lens_info.focus_dist;
+                    ln = r5_lens_dyn_near;
+                    lf = r5_lens_dyn_far;
+                    last = get_ms_clock();
+                }
+                else if (get_ms_clock() - last >= 300)
+                {
+                    break;
+                }
+            }
+            r5diag_log("focus: seq moved cmd=%x requested=%d sent=%d fromPos=%d toPos=%d fromDist=%d toDist=%d near=%d far=%d",
+                       used_cmd, num_steps, sent, old_pos, lens_info.focus_pos,
+                       old_dist, (int) lens_info.focus_dist,
+                       r5_lens_dyn_near, r5_lens_dyn_far);
+        }
+
+        if (extra_delay)
+            msleep(extra_delay);
+        info_led_off();
+        idle_wakeup_reset_counters(-10);
+        lens_display_set_dirty();
+        return lv_focus_error ? 0 : 1;
+    }
+#endif
     
     for (int i = 0; i < num_steps; i++)
     {
@@ -1368,7 +1568,8 @@ mvr_create_logfile(
         lens_info.wb_mode == 4 ? " - Fluorescent" : 
         lens_info.wb_mode == 5 ? " - Flash" : 
         lens_info.wb_mode == 6 ? " - Custom" : 
-        lens_info.wb_mode == 8 ? " - Shade" : " - unknown",
+        lens_info.wb_mode == 8 ? " - Shade" :
+        lens_info.wb_mode == WB_AWB_WHITE ? " - AWB White" : " - unknown",
         lens_info.wbs_gm > 0 ? "Green" : "Magenta", ABS(lens_info.wbs_gm), 
         lens_info.wbs_ba > 0 ? "Amber" : "Blue", ABS(lens_info.wbs_ba)
         );
@@ -1420,6 +1621,13 @@ PROP_HANDLER( PROP_MVR_REC_START )
 //confirmed R, RP, M50
 PROP_HANDLER( PROP_LENS_STATIC_DATA )
 {
+    static int r5_diag_lens_static;
+    if (r5_diag_lens_static < 2)
+    {
+        r5_diag_lens_static++;
+        r5diag_log("lens: static len=%d size=%d", len,
+                   (int) sizeof(struct prop_lens_static_data));
+    }
     ASSERT(len == sizeof(struct prop_lens_static_data));
 
     const struct prop_lens_static_data * _static = (void*) buf;
@@ -1600,6 +1808,23 @@ static int expo_prop_to_raw(const uint32_t * buf, int len, int is_aperture, uint
     int r = is_aperture ? CODE768_TO_RAW_AV(code) : CODE768_TO_RAW_TV(code);
     if (r <= 0 || r > 0xFF) return 0;
     *raw = r;
+#elif defined(CONFIG_EXPO_CODE768_DETECT)
+    /* Legacy values fit in one byte (Tv 0..160, Av 0..96); Code768 values
+     * are signed and their 16-bit representation is > 0xFF (including
+     * negatives). Read-only, so accepting either format is safe. */
+    if (len <= 0) return 0;
+    const uint16_t bits = len >= 2 ? (uint16_t) buf[0] : 0;
+    if (len >= 2 && bits > 0xFF)
+    {
+        const int16_t code = (int16_t) bits;
+        int r = is_aperture ? CODE768_TO_RAW_AV(code) : CODE768_TO_RAW_TV(code);
+        if (r <= 0 || r > 0xFF) return 0;
+        *raw = r;
+    }
+    else
+    {
+        *raw = (uint8_t) buf[0];
+    }
 #else
     *raw = buf[0];
 #endif
@@ -1634,6 +1859,19 @@ static uint32_t iso_prop_to_raw(const uint32_t * buf, int len)
     if (code == 0) return 0;
     int r = CODE768_TO_RAW_SV(code);
     return (r > 0 && r <= 0xFF) ? r : 0;
+#elif defined(CONFIG_EXPO_CODE768_DETECT)
+    if (len <= 0) return 0;
+    if (len >= 2)
+    {
+        const int16_t code = (int16_t) (uint16_t) buf[0];
+        if ((uint16_t) code > 0xFF)
+        {
+            if (code == 0) return 0;
+            int r = CODE768_TO_RAW_SV(code);
+            return (r > 0 && r <= 0xFF) ? r : 0;
+        }
+    }
+    return (uint8_t) buf[0];
 #else
     return buf[0];
 #endif
@@ -1642,6 +1880,7 @@ static uint32_t iso_prop_to_raw(const uint32_t * buf, int len)
 static int iso_ack = -1;
 PROP_HANDLER( PROP_ISO )
 {
+    r5_diag_prop("ISO", &r5_diag_iso, buf, len);
     const uint32_t raw_iso = iso_prop_to_raw(buf, len);
     if (!CONTROL_BV) lensinfo_set_iso(raw_iso);
     #ifdef FEATURE_EXPO_OVERRIDE
@@ -1671,7 +1910,19 @@ void iso_auto_restore_hack()
 
 PROP_HANDLER( PROP_ISO_AUTO )
 {
+    r5_diag_prop("ISO_A", &r5_diag_iso_auto, buf, len);
     uint32_t raw = *(uint32_t *) buf;
+
+#ifdef CONFIG_EXPO_CODE768_DETECT
+    /* Like PROP_ISO, the auto result may be Code768 on this camera while
+     * older ports expect ML's one-byte raw ISO code. */
+    if (len >= 2 && (uint16_t) raw > 0xFF)
+    {
+        const int16_t code = (int16_t) (uint16_t) raw;
+        const int r = CODE768_TO_RAW_SV(code);
+        raw = (r > 0 && r <= 0xFF) ? (uint32_t) r : 0;
+    }
+#endif
 
     #if defined(FRAME_ISO)
     if (lv && is_movie_mode()) raw = (uint8_t)FRAME_ISO;
@@ -1708,6 +1959,7 @@ static uint32_t shutter_prop_pending;
 
 PROP_HANDLER( PROP_SHUTTER )
 {
+    r5_diag_prop("Tv", &r5_diag_shutter, buf, len);
     uint32_t raw;
     if (!expo_prop_to_raw(buf, len, 0, &raw))
         return;
@@ -1761,6 +2013,7 @@ PROP_HANDLER( PROP_SHOOTING_MODE_2 )
 
 PROP_HANDLER( PROP_APERTURE )
 {
+    r5_diag_prop("Av", &r5_diag_aperture, buf, len);
     uint32_t raw;
     if (!expo_prop_to_raw(buf, len, 1, &raw))
         return;
@@ -1789,6 +2042,7 @@ PROP_HANDLER( PROP_APERTURE_AUTO )
     /* this gets updated in Tv mode (where PROP_APERTURE is not updated); same for P, Auto and so on */
     /* it becomes 0 when camera is no longer metering */
 
+    r5_diag_prop("AvA", &r5_diag_aperture_auto, buf, len);
     uint32_t raw;
     if (!expo_prop_to_raw(buf, len, 1, &raw))
         return;
@@ -1815,6 +2069,7 @@ PROP_HANDLER( PROP_SHUTTER_AUTO )
     /* this gets updated in Av mode (where PROP_SHUTTER is not updated); same for P, Auto and so on */
     /* it becomes 0 when camera is no longer metering */
 
+    r5_diag_prop("TvA", &r5_diag_shutter_auto, buf, len);
     uint32_t raw;
     if (!expo_prop_to_raw(buf, len, 0, &raw))
         return;
@@ -1841,6 +2096,16 @@ PROP_HANDLER( PROP_SHUTTER_AUTO )
 #ifdef PROP_AE_VALUES_CODE768
 PROP_HANDLER( PROP_AE_VALUES_CODE768 )
 {
+    static int r5_diag_ae_values;
+    if (r5_diag_ae_values < 2 && len >= 8)
+    {
+        const int16_t * v = (const int16_t *) buf;
+        r5diag_log("prop: AE len=%d bv=%d sv=%d tv=%d av=%d mode=%d custom=%d",
+                   len, v[0], v[1], v[2], v[3],
+                   shooting_mode, shooting_mode_custom);
+        r5_diag_ae_values++;
+    }
+
     /* On cams without PROP_SHUTTER_AUTO / PROP_APERTURE_AUTO: take the
      * automatic shutter and aperture from Canon's metering result. Only use
      * the values that are automatic in the current mode, like the handlers
@@ -1874,18 +2139,21 @@ PROP_HANDLER( PROP_AE )
 
 PROP_HANDLER( PROP_WB_MODE_LV )
 {
+    r5_diag_prop("WBmode", &r5_diag_wb_mode, buf, len);
     const uint32_t value = *(uint32_t *) buf;
     lens_info.wb_mode = value;
 }
 
 PROP_HANDLER(PROP_WBS_GM)
 {
+    r5_diag_prop("WBgm", &r5_diag_wb_gm, buf, len);
     const int8_t value = *(int8_t *) buf;
     lens_info.wbs_gm = value;
 }
 
 PROP_HANDLER(PROP_WBS_BA)
 {
+    r5_diag_prop("WBba", &r5_diag_wb_ba, buf, len);
     const int8_t value = *(int8_t *) buf;
     lens_info.wbs_ba = value;
 }
@@ -2119,26 +2387,88 @@ void _prop_lv_lens_request_update()
 #endif
 
 #if defined(CONFIG_DIGIC_8X)
+/* Latest lens dynamic st2 byte (R5 focus probe reads it read-only to wait
+ * until the lens is idle before the next drive request). */
+volatile uint8_t r5_lens_dyn_st2;
+volatile uint16_t r5_lens_dyn_near;
+volatile uint16_t r5_lens_dyn_far;
+
 PROP_HANDLER( PROP_LENS_DYNAMIC_DATA )
 {
+    static int r5_diag_lens_dynamic;
     if(len != sizeof(struct prop_lens_dynamic_data))
+    {
+        if (r5_diag_lens_dynamic < 4)
+        {
+            r5_diag_lens_dynamic++;
+            r5diag_log("lens: dyn len=%d size=%d (not parsed)",
+                       len, (int) sizeof(struct prop_lens_dynamic_data));
+        }
         return;
+    }
+
+    if (r5_diag_lens_dynamic < 4)
+    {
+        const struct prop_lens_dynamic_data * const _d = (void*) buf;
+        r5diag_log("lens: dyn len=%d FL=%d near=%d far=%d focusPos=%d AVO=%04x AVMAX=%04x st2=%d st3=%d",
+                   len, _d->FL, _d->focus_near, _d->focus_far, _d->focusPos,
+                   (uint16_t) _d->AVO, (uint16_t) _d->AVMAX, _d->st2, _d->st3);
+        r5_diag_lens_dynamic++;
+    }
 
     const struct prop_lens_dynamic_data * const _dynamic = (void*) buf;
+    r5_lens_dyn_st2 = _dynamic->st2;
+    r5_lens_dyn_near = _dynamic->focus_near;
+    r5_lens_dyn_far = _dynamic->focus_far;
+    {
+        /* Track every change of the focus-related fields, not only the first
+         * few copies received at boot. This shows whether native AF (half
+         * press/touch) updates focusPos on this lens and whether a direct
+         * drive request has any effect. */
+        static int diag_last_pos = -1, diag_last_near = -1, diag_last_far = -1;
+        static int diag_last_st2 = -1, diag_changes;
+        if (diag_last_pos != _dynamic->focusPos ||
+            diag_last_near != _dynamic->focus_near ||
+            diag_last_far != _dynamic->focus_far ||
+            diag_last_st2 != _dynamic->st2)
+        {
+            if (diag_last_pos != -1 && diag_changes < 200)
+            {
+                diag_changes++;
+                r5diag_log("lens: change near=%d far=%d focusPos=%d st2=%d st3=%d",
+                           _dynamic->focus_near, _dynamic->focus_far,
+                           _dynamic->focusPos, _dynamic->st2, _dynamic->st3);
+            }
+            diag_last_pos = _dynamic->focusPos;
+            diag_last_near = _dynamic->focus_near;
+            diag_last_far = _dynamic->focus_far;
+            diag_last_st2 = _dynamic->st2;
+        }
+    }
     lens_info.focal_len        = _dynamic->FL;
     lens_info.IS               = (_dynamic->st3 & 0xF); //last 8 bits looks like PROP_LV_LENS_STABILIZE equiv.
 
     // This can be used to fake PROP_AF_MODE. Works only on lenses with physical AF/MF switch.
     //af_mode = (_dynamic->st2 & 0x80) ? AF_MODE_MANUAL_FOCUS : AF_MODE_ONE_SHOT; // true -> MF, false -> AF
 
-#ifdef CONFIG_EXPO_CODE768
+#if defined(CONFIG_EXPO_CODE768) || defined(CONFIG_EXPO_CODE768_DETECT)
     // AVO / AVMAX are Code768 here (0xDF00: no value): ML's raw codes fit in lens_info.
     // No value: keep the limits we have.
     int av_min = lens_info.raw_aperture_min, av_max = lens_info.raw_aperture_max;
     if (_dynamic->AVO != (int16_t)0xDF00 && _dynamic->AVMAX != (int16_t)0xDF00 && _dynamic->AVMAX >= _dynamic->AVO)
     {
-        av_min = COERCE(CODE768_TO_RAW_AV(_dynamic->AVO), 8, 255);
-        av_max = COERCE(CODE768_TO_RAW_AV(_dynamic->AVMAX), 8, 255);
+#ifdef CONFIG_EXPO_CODE768_DETECT
+        /* Accept a lens which still reports the legacy raw codes (8..96). */
+        const int av_o_raw = (uint16_t) _dynamic->AVO > 0xFF
+            ? CODE768_TO_RAW_AV(_dynamic->AVO) : _dynamic->AVO;
+        const int av_max_raw = (uint16_t) _dynamic->AVMAX > 0xFF
+            ? CODE768_TO_RAW_AV(_dynamic->AVMAX) : _dynamic->AVMAX;
+#else
+        const int av_o_raw = CODE768_TO_RAW_AV(_dynamic->AVO);
+        const int av_max_raw = CODE768_TO_RAW_AV(_dynamic->AVMAX);
+#endif
+        av_min = COERCE(av_o_raw, 8, 255);
+        av_max = COERCE(av_max_raw, 8, 255);
     }
     // PROP_APERTURE is Canon's setting, which may come from another lens:
     // limit it again when the limits change (lens change, zoom), starting
@@ -2498,6 +2828,91 @@ lens_init( void* unused )
 
 INIT_FUNC( "lens", lens_init );
 
+#ifdef CONFIG_R5_SW12_PROBE
+/* Read-only R5 CameraConductor probe. It only checks whether the R5
+ * switch path and its ids are consistent and reports switch/CC state
+ * changes during a manual shutter press. No Canon callback is called. */
+static int r5_sw12_probe_ram_ok(uint32_t a)
+{
+    return a >= 0x1000 && a < 0x3FFFFC00 && !(a & 3);
+}
+
+static uint32_t r5_sw12_probe_cc(void)
+{
+    uint32_t cc = MEM(CC_SW_CC_PTR);
+    if (!r5_sw12_probe_ram_ok(cc))
+        return 0;
+    if (MEM(CC_SW_CC_PTR_POST) != cc || MEM(CC_SW_CC_PTR_WRAP) != cc)
+        return 0;
+    return cc;
+}
+
+void r5_sw12_probe_poll(void)
+{
+    static int init_done;
+    static int changes;
+    static uint32_t last_state, last_sw1, last_sw2, last_ev;
+    static uint32_t last_rel, last_relf, last_gate, last_q, last_self;
+
+    uint32_t cc = MEM(CC_SW_CC_PTR);
+
+    if (!init_done)
+    {
+        init_done = 1;
+        uint32_t mgr = MEM(CC_SW_MGR_PTR);
+        uint32_t tbl = r5_sw12_probe_ram_ok(mgr) ? MEM(mgr) : 0;
+        uint32_t cb0 = r5_sw12_probe_ram_ok(tbl) ? MEM(tbl) : 0;
+        uint32_t cb1 = r5_sw12_probe_ram_ok(tbl) ? MEM(tbl + 4) : 0;
+
+        r5diag_log("sw12: probe cc=%08x post=%08x wrap=%08x mgr=%08x tbl=%08x cb=%08x/%08x",
+                   cc, MEM(CC_SW_CC_PTR_POST), MEM(CC_SW_CC_PTR_WRAP),
+                   mgr, tbl, cb0, cb1);
+        if (r5_sw12_probe_ram_ok(cc))
+        {
+            r5diag_log("sw12: init gate=%08x q=%08x self=%08x ev=%08x st=%d sw=%d/%d rel=%d/%d",
+                       MEM(cc + CC_SW_GATE), MEM(CC_SW_HACK_QUEUE),
+                       MEM(CC_SELF_RELEASE_CB), MEM(cc + CC_EVENT_FLAG),
+                       MEM(cc + CC_STATE),
+                       *(volatile uint8_t *) (cc + CC_SW1_BYTE),
+                       *(volatile uint8_t *) (cc + CC_SW2_BYTE),
+                       MEM(cc + CC_RELSEQ_CC), MEM(CC_RELSEQ));
+        }
+        last_state = last_sw1 = last_sw2 = last_ev = 0xFFFFFFFFu;
+        last_rel = last_relf = last_gate = last_q = last_self = 0xFFFFFFFFu;
+    }
+
+    cc = r5_sw12_probe_cc();
+    if (!cc)
+        return;
+
+    uint32_t state = MEM(cc + CC_STATE);
+    uint32_t sw1 = *(volatile uint8_t *) (cc + CC_SW1_BYTE);
+    uint32_t sw2 = *(volatile uint8_t *) (cc + CC_SW2_BYTE);
+    uint32_t ev = MEM(cc + CC_EVENT_FLAG);
+    uint32_t rel = MEM(cc + CC_RELSEQ_CC);
+    uint32_t relf = MEM(CC_RELSEQ);
+    uint32_t gate = MEM(cc + CC_SW_GATE);
+    uint32_t q = MEM(CC_SW_HACK_QUEUE);
+    uint32_t self = MEM(CC_SELF_RELEASE_CB);
+
+    if (state == last_state && sw1 == last_sw1 && sw2 == last_sw2 &&
+        ev == last_ev && rel == last_rel && relf == last_relf &&
+        gate == last_gate && q == last_q && self == last_self)
+        return;
+
+    last_state = state; last_sw1 = sw1; last_sw2 = sw2; last_ev = ev;
+    last_rel = rel; last_relf = relf; last_gate = gate; last_q = q; last_self = self;
+
+    if (changes < 40)
+    {
+        changes++;
+        r5diag_log("sw12: %d st=%d sw=%d/%d ev=%08x rel=%d/%d gate=%d q=%08x self=%d",
+                   changes, (int) state, (int) sw1, (int) sw2,
+                   ev, (int) rel, (int) relf, (int) gate, q, (int) self);
+    }
+}
+#endif
+
 #ifdef CONFIG_SW12_VIA_CC
 /*
  * SW1() / SW2() without a property write: call the CameraConductor ("cc")
@@ -2573,6 +2988,14 @@ static int sw12_bytes_ok(uint32_t cc)
 
 static void sw12_call(uint32_t sw, int on)
 {
+#ifdef CONFIG_R5_SW12_PROBE
+    static int diag_calls;
+    if (on && diag_calls < 8)
+    {
+        diag_calls++;
+        r5diag_log("sw12: call %s on", sw == SW12_SW1 ? "SW1" : "SW2");
+    }
+#endif
     if (sw == SW12_SW1) CC_SW1_CBR(on);
     else CC_SW2_CBR(on);
 
@@ -2582,6 +3005,10 @@ static void sw12_call(uint32_t sw, int on)
 
 static void sw12_set(uint32_t sw, int on)
 {
+#ifdef CONFIG_R5_SW12_PROBE
+    static int diag_no_cc;
+    static int diag_busy;
+#endif
     if (!sw12_sem)
         return;
 
@@ -2591,6 +3018,13 @@ static void sw12_set(uint32_t sw, int on)
     if (!cc)
     {
         /* not now; ML keeps what it holds, a later OFF tries again */
+#ifdef CONFIG_R5_SW12_PROBE
+        if (diag_no_cc < 4)
+        {
+            diag_no_cc++;
+            r5diag_log("sw12: blocked no cc sw=%d on=%d", (int) sw, on);
+        }
+#endif
     }
     else if (on && sw == SW12_SW1)
     {
@@ -2599,6 +3033,19 @@ static void sw12_set(uint32_t sw, int on)
             || ((MEM(cc + CC_SW_EVENTS_PEND) | MEM(cc + CC_SW_EVENTS_WORK)) & CC_SW_EVENT_MASK)
             || MEM(CC_SELF_RELEASE_CB);
         if (!busy) sw12_call(SW12_SW1, 1);
+#ifdef CONFIG_R5_SW12_PROBE
+        else if (diag_busy < 4)
+        {
+            diag_busy++;
+            r5diag_log("sw12: busy held=%d sw=%d/%d ev=%08x rel=%d/%d self=%08x",
+                       sw12_held,
+                       *(volatile uint8_t *) (cc + CC_SW1_BYTE),
+                       *(volatile uint8_t *) (cc + CC_SW2_BYTE),
+                       MEM(cc + CC_EVENT_FLAG),
+                       MEM(cc + CC_RELSEQ_CC), MEM(CC_RELSEQ),
+                       MEM(CC_SELF_RELEASE_CB));
+        }
+#endif
     }
     else if (on)
     {
@@ -2686,6 +3133,14 @@ static void sw12_hold_sw2(int seq_before, int timeout_ms)
  * his port: SW1 on, 100 ms, SW2 on, SW2 off, SW1 off back to back. */
 void sw12_take_picture()
 {
+#ifdef CONFIG_R5_SW12_PROBE
+    static int diag_take;
+    if (diag_take < 4)
+    {
+        diag_take++;
+        r5diag_log("sw12: take_picture %d", diag_take);
+    }
+#endif
     SW1(1, 100);
 
     uint32_t cc = sw12_cc(0);
@@ -2695,6 +3150,27 @@ void sw12_take_picture()
 
     SW2(0, 0);
     SW1(0, 0);
+}
+#endif
+
+#if defined(CONFIG_R5_221)
+/* R5 half-shutter state for get_halfshutter_pressed() and
+ * HALFSHUTTER_PRESSED users. The physical MPU shutter callback stores the
+ * SW1 byte in CameraConductor at cc+CC_SW1_BYTE, as the read-only 7f3446d
+ * camera log showed (sw=1/0 on half press). Exclude ML's own SW12 press so
+ * intervalometer code never mistakes its synthetic SW1 for the user. */
+int r5_halfshutter_pressed(void)
+{
+#ifdef CONFIG_SW12_VIA_CC
+    uint32_t cc = MEM(CC_SW_CC_PTR);
+    if (!sw12_ram_ok(cc) || MEM(CC_SW_CC_PTR_POST) != cc)
+        return 0;
+    if (sw12_held & SW12_SW1)
+        return 0;
+    return sw12_byte(cc, CC_SW1_BYTE) ? 1 : 0;
+#else
+    return 0;
+#endif
 }
 #endif
 
@@ -2768,6 +3244,29 @@ static int prop_set_rawaperture_approx(unsigned new_av)
     return 0;
 }
 
+#if defined(CONFIG_R5_221)
+/* R5 reports and accepts Tv as 2-byte Code768 (256 per 1/3 EV), as the
+ * camera logs showed (Tv len=2, e.g. 0x1800). The generic ML write path
+ * still sends its 4-byte raw 1/8-EV code. Convert here and let the R5
+ * property policy accept only this 2-byte Code768 form. */
+static void r5_prop_request_shutter(int shutter, int timeout)
+{
+    uint16_t code = (uint16_t) RAW_TV_TO_CODE768(shutter);
+    prop_request_change_wait(PROP_SHUTTER, &code, 2, timeout);
+#if defined(CONFIG_R5_SW12_PROBE)
+    {
+        static int diag_shutter_writes;
+        if (diag_shutter_writes < 24)
+        {
+            diag_shutter_writes++;
+            r5diag_log("expo: shutter raw=%d code=%04x read=%d",
+                       shutter, code, lens_info.raw_shutter);
+        }
+    }
+#endif
+}
+#endif
+
 static int prop_set_rawshutter(unsigned shutter)
 {
     // Canon likes numbers in 1/3 or 1/2-stop increments
@@ -2784,14 +3283,23 @@ static int prop_set_rawshutter(unsigned shutter)
     lens_wait_readytotakepic(64);
 
     int s0 = shutter;
+#if defined(CONFIG_R5_221)
+    r5_prop_request_shutter(shutter, 100);
+#else
     prop_request_change_wait( PROP_SHUTTER, &shutter, 4, 100);
+#endif
     
     if (lens_info.raw_shutter != s0 && !(CONTROL_BV && lv))
     {
         /* no confirmation? try set shutter 2 stops away from final value, and back */
         int sx = shutter > 128 ? shutter - 16 : shutter + 16;
+#if defined(CONFIG_R5_221)
+        r5_prop_request_shutter(sx, 100);
+        r5_prop_request_shutter(shutter, 100);
+#else
         prop_request_change_wait( PROP_SHUTTER, &sx, 4, 100);
         prop_request_change_wait( PROP_SHUTTER, &shutter, 4, 100);
+#endif
     }
     
     return lens_info.raw_shutter == s0;
@@ -2808,7 +3316,11 @@ static int prop_set_rawshutter_approx(unsigned shutter)
      * 
      * Let's first see what Canon firmware gives us.
      */
+#if defined(CONFIG_R5_221)
+    r5_prop_request_shutter(shutter, 100);
+#else
     prop_request_change_wait( PROP_SHUTTER, &shutter, 4, 100);
+#endif
     int delta = (int)lens_info.raw_shutter - (int)shutter;
     
     if (ABS(delta) == 2)
@@ -2816,7 +3328,11 @@ static int prop_set_rawshutter_approx(unsigned shutter)
         /* if we get a rounding error of 2, try altering the shutter speed by one;
          * it will most likely get it right this time */
         shutter -= SGN(delta);
+#if defined(CONFIG_R5_221)
+        r5_prop_request_shutter(shutter, 100);
+#else
         prop_request_change_wait( PROP_SHUTTER, &shutter, 4, 100);
+#endif
         delta = (int)lens_info.raw_shutter - (int)shutter;
     }
     
@@ -3336,6 +3852,10 @@ static LVINFO_UPDATE_FUNC(temp_update)
 {
   #ifdef EFIC_CELSIUS
     LVINFO_BUFFER(8);
+
+    /* TempSvc publishes 0 until its first reading; raw - 128 would be -128 C. */
+    if (!efic_temp)
+        return;
     
     int t = EFIC_CELSIUS;
     /* in the chosen unit; the warning colours stay in Celsius */
@@ -3747,20 +4267,32 @@ static LVINFO_UPDATE_FUNC(wb_update)
     {
         snprintf(buffer, sizeof(buffer), "%dK", lens_info.kelvin);
     }
+    else if (uniwb_is_active())
+    {
+        snprintf(buffer, sizeof(buffer), "UniWB");
+    }
     else
     {
-        snprintf(buffer, sizeof(buffer), "%s",
-            (uniwb_is_active()      ? "UniWB"  :
-            (lens_info.wb_mode == 0 ? "AutoWB" : 
-            (lens_info.wb_mode == 1 ? "Sunny"  :
-            (lens_info.wb_mode == 2 ? "Cloudy" : 
-            (lens_info.wb_mode == 3 ? "Tungst." : 
-            (lens_info.wb_mode == 4 ? "Fluor."  : 
-            (lens_info.wb_mode == 5 ? "Flash"   : 
-            (lens_info.wb_mode == 6 ? "Custom"  : 
-            (lens_info.wb_mode == 8 ? "Shade"   :
-             "unk")))))))))
-        );
+        const char * name =
+            lens_info.wb_mode == 0 ? "AutoWB" :
+            lens_info.wb_mode == 1 ? "Sunny"  :
+            lens_info.wb_mode == 2 ? "Cloudy" :
+            lens_info.wb_mode == 3 ? "Tungst." :
+            lens_info.wb_mode == 4 ? "Fluor."  :
+            lens_info.wb_mode == 5 ? "Flash"   :
+            lens_info.wb_mode == 6 ? "Custom"  :
+            lens_info.wb_mode == 8 ? "Shade"   :
+            lens_info.wb_mode == WB_PC1 ? "PC1" :
+            lens_info.wb_mode == WB_PC2 ? "PC2" :
+            lens_info.wb_mode == WB_PC3 ? "PC3" :
+            lens_info.wb_mode == WB_CUSTOM2 ? "Cust2" :
+            lens_info.wb_mode == WB_CUSTOM3 ? "Cust3" :
+            lens_info.wb_mode == WB_CUSTOM4 ? "Cust4" :
+            lens_info.wb_mode == WB_CUSTOM5 ? "Cust5" :
+            lens_info.wb_mode == WB_PC4 ? "PC4" :
+            lens_info.wb_mode == WB_PC5 ? "PC5" :
+            lens_info.wb_mode == WB_AWB_WHITE ? "AWBW" : "unk";
+        snprintf(buffer, sizeof(buffer), "%s", name);
     }
     
     int gm = lens_info.wbs_gm;

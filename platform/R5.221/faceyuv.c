@@ -44,27 +44,27 @@
 #include "property.h"
 #include "propvalues.h"
 #include "vram.h"
+#include "r5diag.h"
 
-#define FY_STATE      0x1ED68   /* s8 [+0] ring index, [+0xC] ctx */
+#define FY_STATE      0x18138   /* R5.221: s8 [+0] ring index, [+0xC] ctx */
 #define FY_CTX_SIZE   0xB060
-#define FY_RING       0x164614  /* 3 x {flag, FrameNum} */
+#define FY_RING       0x142EE0  /* R5.221: 3 x {flag, FrameNum} */
 #define FY_GET_IDX    0xB029
 #define FY_REC        0x40
 #define FY_REC_STRIDE 0xA0
 #define FY_REC_W      0x1C      /* u32 width of the record's frame */
 #define FY_REC_H      0x20      /* u32 height */
-#define FY_MEMIF_WIN  0x1355A4  /* RAM copy of the 12 static memif windows (0xE089F230); [11] = copied */
-#define FY_CH_LIMIT   0x106484  /* RAM end of DRAM channel 1 (MemifApiInit 0xE01053BC) */
+#define FY_MEMIF_WIN  0x13A2D4  /* R5.221: 12 static memif windows; [+0x2C] = copied */
+#define FY_CH_LIMIT   0x109DA4  /* R5.221: 5-word DRAM channel sizes; [0] = channel 1 */
 #define FY_STALE_MS   1000
 
 /* FaceYuv size of the current LV mode, u16 width, u16 height: LVIC copies
- * it here (0xE05D5854) from the FaceYuv size table FY_STATE + 0x20, picked
- * by 0xE08094C0 */
-#define FY_SIZE       0x11FC8
+ * it here (R5 setter 0xE05F7326) from the FaceYuv size table FY_STATE + 0x20,
+ * picked by 0xE05968F0 */
+#define FY_SIZE       0xAEC8
 
-/* copy of the newest LV record from its + 0x10 (0xE08D8B64):
- * + 0xC width, + 0x10 height */
-#define FY_INFO       0x114520
+/* R5 2.2.1 has no verified equivalent of R6's FY_INFO global. The record
+ * path in faceyuv_locate() is the only source until one is proven. */
 
 /* [[DISP_DEV_PTR] + 0x18] = display outputs (0xE01694C8):
  * bit 0 LCD panel, bit 4 EVF, 0x1100 HDMI / line out */
@@ -204,14 +204,7 @@ static uint32_t faceyuv_locate(uint32_t * frame, uint32_t w, uint32_t h)
         int d = (int) (*frame - f);
         if (m >= 0 && d >= 0 && d < best_d) { best_d = d; pick = m; }
     }
-    if (pick < 0)
-    {
-        /* the newest frame must have the current size, too */
-        if (RD(FY_INFO + 0xC) != w || RD(FY_INFO + 0x10) != h) return 0;
-        uint32_t g = rd8(ctx + FY_GET_IDX);
-        if (g > 3) return 0;
-        pick = (g + 2) & 3;
-    }
+    if (pick < 0) return 0;
     uint32_t lo = blo[pick], hi = bhi[pick];
 
     /* IBus channel 1, in a static window 4..7 (same channel and 256 MiB
@@ -377,13 +370,44 @@ int lv_display_is_evf(void)
     return disp_outputs() == DISP_EVF;
 }
 
+#if defined(CONFIG_FACEYUV_R5_LCD_PHOTO)
+/* First R5 camera test: only the LCD photo mode verified by the probe.
+ * Its FaceYuv is 640x426 and fills ML's 3:2 area (y0 = 0, no 16:9 bars).
+ * EVF, movie and HDMI keep the old generic 1024x682/no-image layout. */
+static int r5_fy_photo_lcd(void)
+{
+    if (!lv || is_movie_mode())
+        return 0;
+    if (lv_display_is_evf())
+        return 0;
+    return RD(FY_SIZE) == ((426u << 16) | 640u);
+}
+#endif
+
 void faceyuv_lv_geometry(int * width, int * height, int * y0, int * off_169)
 {
+#if defined(CONFIG_FACEYUV_R5_LCD_PHOTO)
+    if (r5_fy_photo_lcd())
+    {
+        *width = 640;
+        *height = 426;
+        *y0 = 0;
+        *off_169 = 0;
+    }
+    else
+    {
+        *width = 1024;
+        *height = 682;
+        *y0 = 0;
+        *off_169 = 0;
+    }
+#else
     const struct fy_layout * l = fy_layout;
     *width = l->fy_w;
     *height = l->fy_h;
     *y0 = l->y0;
     *off_169 = l->off_169;
+#endif
 }
 
 void * faceyuv_lv_buffer(void)
@@ -391,6 +415,47 @@ void * faceyuv_lv_buffer(void)
     static uint32_t last_frame = 0;
     static int t_frame = 0, frame_seen = 0;
 
+#if defined(CONFIG_FACEYUV_R5_LCD_PHOTO)
+    static int last_supported = -1;
+    int supported = r5_fy_photo_lcd();
+    if (supported != last_supported)
+    {
+        last_supported = supported;
+        vram_params_set_dirty();
+        frame_seen = 0;
+        return NULL;
+    }
+    if (!supported)
+    {
+        frame_seen = 0;
+        return NULL;
+    }
+
+    uint32_t frame = 0;
+    uint32_t cpu = faceyuv_locate(&frame, 640, 426);
+    if (!cpu)
+        return NULL;
+
+    static int diag_logged = 0;
+    if (!diag_logged)
+    {
+        diag_logged = 1;
+        r5diag_log("fy: src active cpu=%08x frame=%d size=640x426", cpu, frame);
+    }
+
+    int now = get_ms_clock();
+    if (!frame_seen || frame != last_frame)
+    {
+        last_frame = frame;
+        t_frame = now;
+        frame_seen = 1;
+    }
+    else if (now - t_frame > FY_STALE_MS || now < t_frame)
+    {
+        return NULL;
+    }
+    return (void *) cpu;
+#else
     if (!lv)
     {
         frame_seen = 0;
@@ -439,4 +504,60 @@ void * faceyuv_lv_buffer(void)
     }
 
     return (void *) cpu;
+#endif
 }
+
+#ifdef CONFIG_FACEYUV_PROBE
+/* Read-only R5 2.2.1 FaceYuv probe. CONFIG_FACEYUV_LV stays off, so the
+ * regular overlay/vram path does not consume a frame yet. This checks the
+ * R5 globals and records from the camera without touching Canon's data. */
+void r5_faceyuv_probe(void)
+{
+    static int calls;
+    if (calls >= 3)
+        return;
+    calls++;
+
+    uint32_t ctx = RD(FY_STATE + 0xC);
+    uint32_t size = RD(FY_SIZE);
+    int ring_i = (int8_t) rd8(FY_STATE);
+    uint32_t ring_frame = 0;
+    if (ring_i >= 0 && ring_i <= 2)
+        ring_frame = RD(FY_RING + 8 * ((ring_i + 2) % 3) + 4);
+
+    r5diag_log("fy: probe %d ctx=%08x size=%dx%d ring=%d/%d wininit=%d lim=%08x",
+               calls, ctx, size & 0xFFFF, size >> 16, ring_i, ring_frame,
+               RD(FY_MEMIF_WIN + 0x2C) != 0, RD(FY_CH_LIMIT));
+
+    if (!ram_ok(ctx, FY_CTX_SIZE))
+    {
+        if (calls == 1)
+            r5diag_log("fy: ctx outside RAM");
+        return;
+    }
+
+    uint32_t frame_photo = 0, frame_movie = 0;
+    uint32_t cpu_photo = faceyuv_locate(&frame_photo, 640, 426);
+    uint32_t cpu_movie = faceyuv_locate(&frame_movie, 640, 360);
+    r5diag_log("fy: locate 640x426 cpu=%08x f=%d | 640x360 cpu=%08x f=%d",
+               cpu_photo, frame_photo, cpu_movie, frame_movie);
+
+    if (calls == 1)
+    {
+        uint32_t w4 = RD(FY_MEMIF_WIN + 4 * 4);
+        uint32_t w5 = RD(FY_MEMIF_WIN + 4 * 5);
+        uint32_t w6 = RD(FY_MEMIF_WIN + 4 * 6);
+        uint32_t w7 = RD(FY_MEMIF_WIN + 4 * 7);
+        r5diag_log("fy: win4-7 %08x %08x %08x %08x", w4, w5, w6, w7);
+
+        for (int k = 0; k < 2; k++)
+        {
+            uint32_t rec = ctx + FY_REC + FY_REC_STRIDE * k;
+            uint32_t lo = 0, hi = 0;
+            rd64(rec + 0x10, &lo, &hi);
+            r5diag_log("fy: rec%d f=%d w=%d h=%d buf=%08x:%08x",
+                       k, RD(rec + 4), RD(rec + FY_REC_W), RD(rec + FY_REC_H), hi, lo);
+        }
+    }
+}
+#endif
