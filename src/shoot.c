@@ -2689,18 +2689,23 @@ void ensure_bulb_mode()
 
     AcquireRecursiveLock(shoot_task_rlock, 0);
 
-    #ifdef CONFIG_SEPARATE_BULB_MODE
+#if defined(CONFIG_R5_221)
+        /* R5 manual-B first stage: the camera must already be in Bulb mode
+         * (checked in bulb_take_pic). R5's Bulb Tv sentinel is 0xDF00,
+         * not the legacy 4-byte value 12, and automatic mode switching is
+         * not enabled yet. Skip the legacy SHUTTER/AUTO writes. */
+#elif defined(CONFIG_SEPARATE_BULB_MODE)
         int a = lens_info.raw_aperture;
         set_shooting_mode(SHOOTMODE_BULB);
         if (get_expsim() == 2) set_expsim(1);
         lens_set_rawaperture(a);
-    #else
+#else
         if (shooting_mode != SHOOTMODE_M)
             set_shooting_mode(SHOOTMODE_M);
         int shutter = SHUTTER_BULB;
         prop_request_change( PROP_SHUTTER, &shutter, 4 );
         prop_request_change( PROP_SHUTTER_AUTO, &shutter, 4 );  /* todo: is this really needed? */
-    #endif
+#endif
     
     SetGUIRequestMode(0);
     while (!display_idle()) msleep(100);
@@ -2739,6 +2744,25 @@ bulb_take_pic(int duration)
 
     int canceled = 0;
 #ifdef CONFIG_BULB
+#if defined(CONFIG_R5_221)
+    if (!is_bulb_mode())
+    {
+        NotifyBox(2000, "Bulb mode required");
+#ifdef CONFIG_R5_SW12_PROBE
+        {
+            static int diag_not_bulb;
+            if (diag_not_bulb < 4)
+            {
+                diag_not_bulb++;
+                r5diag_log("bulb: refused not in B mode mode=%d tv=%d",
+                           shooting_mode, lens_info.raw_shutter);
+            }
+        }
+#endif
+        ReleaseRecursiveLock(shoot_task_rlock);
+        return 1;
+    }
+#endif
     extern int ml_taking_pic;
     if (ml_taking_pic)
     {
@@ -2755,7 +2779,9 @@ bulb_take_pic(int duration)
     );
 
     duration = MAX(duration, BULB_MIN_EXPOSURE) + BULB_EXPOSURE_CORRECTION;
+#if !defined(CONFIG_R5_221)
     int s0r = lens_info.raw_shutter; // save settings (for restoring them back)
+#endif
     int m0r = shooting_mode;
 
     ensure_bulb_mode();
@@ -2889,8 +2915,10 @@ bulb_take_pic(int duration)
     lens_wait_readytotakepic(64);
     lens_cleanup_af();
     if (d0 >= 0) lens_set_drivemode(d0);
+#if !defined(CONFIG_R5_221)
     prop_request_change( PROP_SHUTTER, &s0r, 4 );
     prop_request_change( PROP_SHUTTER_AUTO, &s0r, 4);
+#endif
     set_shooting_mode(m0r);
     msleep(200);
     
@@ -5734,7 +5762,8 @@ shoot_task( void* unused )
                     if (diag_bulb_starts < 4)
                     {
                         diag_bulb_starts++;
-                        r5diag_log("bulb: start duration=%d drive=%d", d, drive_mode);
+                        r5diag_log("bulb: start duration=%d drive=%d mode=%d",
+                                   d, drive_mode, shooting_mode);
                     }
                 }
 #endif

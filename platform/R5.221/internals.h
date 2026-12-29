@@ -21,8 +21,10 @@
 #define CONFIG_LIVEVIEW
 
 /* Bulb Timer needs the real bulb_take_pic() body (guarded by CONFIG_BULB).
- * B-mode entry is still being validated; the first test can start the
- * camera already in M with the B shutter selected. */
+ * R5's first manual-B stage requires the camera's dedicated B/Bulb mode,
+ * where shooting_mode is 4. R5 reports PROP_SHUTTER 0xDF00 for Bulb; that
+ * value is also a no-value sentinel and is NOT mapped to ML's raw Bulb
+ * code in the read path. Automatic B-mode entry is not implemented yet. */
 #define CONFIG_BULB
 
 /* R5 speaker feedback via Canon's sound-effect layer (SE_BeepStart). */

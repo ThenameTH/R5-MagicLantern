@@ -56,9 +56,9 @@
  * ISO/aperture/AE writes and the Bulb Timer path are not enabled yet. */
 #define FEATURE_HDR_BRACKETING
 
-/* Bulb Timer: half-shutter trigger and SW12 hold are validated; the R5
- * bulb-mode entry property is still under study. First test can start in
- * manual Bulb mode. */
+/* Bulb Timer: half-shutter trigger and SW12 hold are validated. The R5
+ * first stage requires the camera's dedicated B/Bulb mode; automatic
+ * B-mode entry is still under study. */
 #define FEATURE_BULB_TIMER
 
 /* Read-only R5 FaceYuv RAM probe. CONFIG_FACEYUV_LV is now enabled for
