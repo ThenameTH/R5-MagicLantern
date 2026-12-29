@@ -471,7 +471,7 @@ cropmark_redraw()
     if (gui_menu_shown()) return; 
     if (!zebra_should_run() && !PLAY_OR_QR_MODE) return;
     if (digic_zoom_overlay_enabled()) return;
-    if (diag_starts < 6)
+    if (diag_starts < 3)
     {
         diag_starts++;
         r5diag_log("crop: redraw begin %d cache=%d crop=%d idx=%d marks=%d",
@@ -481,7 +481,7 @@ cropmark_redraw()
     BMP_LOCK(
         cropmark_draw(); 
     )
-    if (diag_returns < 6)
+    if (diag_returns < 3)
     {
         diag_returns++;
         r5diag_log("crop: redraw returned %d", diag_returns);
@@ -854,7 +854,7 @@ static void cropmark_step()
     static int diag_redraws = 0;
     int run = zebra_should_run();
     int now = (crop_dirty ? 1 : 0) | (lv ? 2 : 0) | (run ? 4 : 0) | (gui_menu_shown() ? 8 : 0);
-    if (now != diag_state && diag_state_changes < 24)
+    if (now != diag_state && diag_state_changes < 8)
     {
         diag_state = now;
         diag_state_changes++;
@@ -887,7 +887,7 @@ static void cropmark_step()
             
         if (crop_dirty == 0)
         {
-            if (diag_redraws < 6)
+            if (diag_redraws < 3)
             {
                 diag_redraws++;
                 r5diag_log("crop: step redraw %d crop=%d idx=%d marks=%d init=%d",

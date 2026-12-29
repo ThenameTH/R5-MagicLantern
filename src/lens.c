@@ -43,6 +43,53 @@
 #include "lvinfo.h"
 #include "string.h"
 #include "powersave.h"
+#include "r5diag.h"
+
+
+/* Limited runtime diagnostics for the R5 LiveView info bar. They show
+ * the raw Canon property length/value, plus the mode ML currently
+ * believes, and stop after a few changes per property. Read-only. */
+struct r5_prop_diag_state
+{
+    uint32_t last;
+    unsigned int count;
+};
+
+static void r5_diag_prop(const char * name, struct r5_prop_diag_state * state,
+                         const uint32_t * buf, int len)
+{
+    if (state->count >= 4)
+        return;
+
+    uint32_t value;
+    if (len >= 4)
+        value = buf[0];
+    else if (len >= 2)
+        value = (uint16_t) buf[0];
+    else if (len >= 1)
+        value = buf[0] & 0xFF;
+    else
+        value = 0xFFFFFFFFu;
+
+    if (state->count && value == state->last)
+        return;
+
+    state->last = value;
+    state->count++;
+    r5diag_log("prop: %s len=%d v=%08x mode=%d custom=%d",
+               name, len, (unsigned) value,
+               shooting_mode, shooting_mode_custom);
+}
+
+static struct r5_prop_diag_state r5_diag_iso;
+static struct r5_prop_diag_state r5_diag_iso_auto;
+static struct r5_prop_diag_state r5_diag_shutter;
+static struct r5_prop_diag_state r5_diag_shutter_auto;
+static struct r5_prop_diag_state r5_diag_aperture;
+static struct r5_prop_diag_state r5_diag_aperture_auto;
+static struct r5_prop_diag_state r5_diag_wb_mode;
+static struct r5_prop_diag_state r5_diag_wb_gm;
+static struct r5_prop_diag_state r5_diag_wb_ba;
 
 
 // exact ISO values would break the feature of coloring ISO's :)
@@ -1420,6 +1467,13 @@ PROP_HANDLER( PROP_MVR_REC_START )
 //confirmed R, RP, M50
 PROP_HANDLER( PROP_LENS_STATIC_DATA )
 {
+    static int r5_diag_lens_static;
+    if (r5_diag_lens_static < 2)
+    {
+        r5_diag_lens_static++;
+        r5diag_log("lens: static len=%d size=%d", len,
+                   (int) sizeof(struct prop_lens_static_data));
+    }
     ASSERT(len == sizeof(struct prop_lens_static_data));
 
     const struct prop_lens_static_data * _static = (void*) buf;
@@ -1600,6 +1654,23 @@ static int expo_prop_to_raw(const uint32_t * buf, int len, int is_aperture, uint
     int r = is_aperture ? CODE768_TO_RAW_AV(code) : CODE768_TO_RAW_TV(code);
     if (r <= 0 || r > 0xFF) return 0;
     *raw = r;
+#elif defined(CONFIG_EXPO_CODE768_DETECT)
+    /* Legacy values fit in one byte (Tv 0..160, Av 0..96); Code768 values
+     * are signed and their 16-bit representation is > 0xFF (including
+     * negatives). Read-only, so accepting either format is safe. */
+    if (len <= 0) return 0;
+    const uint16_t bits = len >= 2 ? (uint16_t) buf[0] : 0;
+    if (len >= 2 && bits > 0xFF)
+    {
+        const int16_t code = (int16_t) bits;
+        int r = is_aperture ? CODE768_TO_RAW_AV(code) : CODE768_TO_RAW_TV(code);
+        if (r <= 0 || r > 0xFF) return 0;
+        *raw = r;
+    }
+    else
+    {
+        *raw = (uint8_t) buf[0];
+    }
 #else
     *raw = buf[0];
 #endif
@@ -1634,6 +1705,19 @@ static uint32_t iso_prop_to_raw(const uint32_t * buf, int len)
     if (code == 0) return 0;
     int r = CODE768_TO_RAW_SV(code);
     return (r > 0 && r <= 0xFF) ? r : 0;
+#elif defined(CONFIG_EXPO_CODE768_DETECT)
+    if (len <= 0) return 0;
+    if (len >= 2)
+    {
+        const int16_t code = (int16_t) (uint16_t) buf[0];
+        if ((uint16_t) code > 0xFF)
+        {
+            if (code == 0) return 0;
+            int r = CODE768_TO_RAW_SV(code);
+            return (r > 0 && r <= 0xFF) ? r : 0;
+        }
+    }
+    return (uint8_t) buf[0];
 #else
     return buf[0];
 #endif
@@ -1642,6 +1726,7 @@ static uint32_t iso_prop_to_raw(const uint32_t * buf, int len)
 static int iso_ack = -1;
 PROP_HANDLER( PROP_ISO )
 {
+    r5_diag_prop("ISO", &r5_diag_iso, buf, len);
     const uint32_t raw_iso = iso_prop_to_raw(buf, len);
     if (!CONTROL_BV) lensinfo_set_iso(raw_iso);
     #ifdef FEATURE_EXPO_OVERRIDE
@@ -1671,7 +1756,19 @@ void iso_auto_restore_hack()
 
 PROP_HANDLER( PROP_ISO_AUTO )
 {
+    r5_diag_prop("ISO_A", &r5_diag_iso_auto, buf, len);
     uint32_t raw = *(uint32_t *) buf;
+
+#ifdef CONFIG_EXPO_CODE768_DETECT
+    /* Like PROP_ISO, the auto result may be Code768 on this camera while
+     * older ports expect ML's one-byte raw ISO code. */
+    if (len >= 2 && (uint16_t) raw > 0xFF)
+    {
+        const int16_t code = (int16_t) (uint16_t) raw;
+        const int r = CODE768_TO_RAW_SV(code);
+        raw = (r > 0 && r <= 0xFF) ? (uint32_t) r : 0;
+    }
+#endif
 
     #if defined(FRAME_ISO)
     if (lv && is_movie_mode()) raw = (uint8_t)FRAME_ISO;
@@ -1708,6 +1805,7 @@ static uint32_t shutter_prop_pending;
 
 PROP_HANDLER( PROP_SHUTTER )
 {
+    r5_diag_prop("Tv", &r5_diag_shutter, buf, len);
     uint32_t raw;
     if (!expo_prop_to_raw(buf, len, 0, &raw))
         return;
@@ -1761,6 +1859,7 @@ PROP_HANDLER( PROP_SHOOTING_MODE_2 )
 
 PROP_HANDLER( PROP_APERTURE )
 {
+    r5_diag_prop("Av", &r5_diag_aperture, buf, len);
     uint32_t raw;
     if (!expo_prop_to_raw(buf, len, 1, &raw))
         return;
@@ -1789,6 +1888,7 @@ PROP_HANDLER( PROP_APERTURE_AUTO )
     /* this gets updated in Tv mode (where PROP_APERTURE is not updated); same for P, Auto and so on */
     /* it becomes 0 when camera is no longer metering */
 
+    r5_diag_prop("AvA", &r5_diag_aperture_auto, buf, len);
     uint32_t raw;
     if (!expo_prop_to_raw(buf, len, 1, &raw))
         return;
@@ -1815,6 +1915,7 @@ PROP_HANDLER( PROP_SHUTTER_AUTO )
     /* this gets updated in Av mode (where PROP_SHUTTER is not updated); same for P, Auto and so on */
     /* it becomes 0 when camera is no longer metering */
 
+    r5_diag_prop("TvA", &r5_diag_shutter_auto, buf, len);
     uint32_t raw;
     if (!expo_prop_to_raw(buf, len, 0, &raw))
         return;
@@ -1841,6 +1942,16 @@ PROP_HANDLER( PROP_SHUTTER_AUTO )
 #ifdef PROP_AE_VALUES_CODE768
 PROP_HANDLER( PROP_AE_VALUES_CODE768 )
 {
+    static int r5_diag_ae_values;
+    if (r5_diag_ae_values < 2 && len >= 8)
+    {
+        const int16_t * v = (const int16_t *) buf;
+        r5diag_log("prop: AE len=%d bv=%d sv=%d tv=%d av=%d mode=%d custom=%d",
+                   len, v[0], v[1], v[2], v[3],
+                   shooting_mode, shooting_mode_custom);
+        r5_diag_ae_values++;
+    }
+
     /* On cams without PROP_SHUTTER_AUTO / PROP_APERTURE_AUTO: take the
      * automatic shutter and aperture from Canon's metering result. Only use
      * the values that are automatic in the current mode, like the handlers
@@ -1874,18 +1985,21 @@ PROP_HANDLER( PROP_AE )
 
 PROP_HANDLER( PROP_WB_MODE_LV )
 {
+    r5_diag_prop("WBmode", &r5_diag_wb_mode, buf, len);
     const uint32_t value = *(uint32_t *) buf;
     lens_info.wb_mode = value;
 }
 
 PROP_HANDLER(PROP_WBS_GM)
 {
+    r5_diag_prop("WBgm", &r5_diag_wb_gm, buf, len);
     const int8_t value = *(int8_t *) buf;
     lens_info.wbs_gm = value;
 }
 
 PROP_HANDLER(PROP_WBS_BA)
 {
+    r5_diag_prop("WBba", &r5_diag_wb_ba, buf, len);
     const int8_t value = *(int8_t *) buf;
     lens_info.wbs_ba = value;
 }
@@ -2121,8 +2235,26 @@ void _prop_lv_lens_request_update()
 #if defined(CONFIG_DIGIC_8X)
 PROP_HANDLER( PROP_LENS_DYNAMIC_DATA )
 {
+    static int r5_diag_lens_dynamic;
     if(len != sizeof(struct prop_lens_dynamic_data))
+    {
+        if (r5_diag_lens_dynamic < 4)
+        {
+            r5_diag_lens_dynamic++;
+            r5diag_log("lens: dyn len=%d size=%d (not parsed)",
+                       len, (int) sizeof(struct prop_lens_dynamic_data));
+        }
         return;
+    }
+
+    if (r5_diag_lens_dynamic < 4)
+    {
+        const struct prop_lens_dynamic_data * const _d = (void*) buf;
+        r5diag_log("lens: dyn len=%d FL=%d near=%d far=%d focusPos=%d AVO=%04x AVMAX=%04x st3=%d",
+                   len, _d->FL, _d->focus_near, _d->focus_far, _d->focusPos,
+                   (uint16_t) _d->AVO, (uint16_t) _d->AVMAX, _d->st3);
+        r5_diag_lens_dynamic++;
+    }
 
     const struct prop_lens_dynamic_data * const _dynamic = (void*) buf;
     lens_info.focal_len        = _dynamic->FL;
@@ -2131,14 +2263,24 @@ PROP_HANDLER( PROP_LENS_DYNAMIC_DATA )
     // This can be used to fake PROP_AF_MODE. Works only on lenses with physical AF/MF switch.
     //af_mode = (_dynamic->st2 & 0x80) ? AF_MODE_MANUAL_FOCUS : AF_MODE_ONE_SHOT; // true -> MF, false -> AF
 
-#ifdef CONFIG_EXPO_CODE768
+#if defined(CONFIG_EXPO_CODE768) || defined(CONFIG_EXPO_CODE768_DETECT)
     // AVO / AVMAX are Code768 here (0xDF00: no value): ML's raw codes fit in lens_info.
     // No value: keep the limits we have.
     int av_min = lens_info.raw_aperture_min, av_max = lens_info.raw_aperture_max;
     if (_dynamic->AVO != (int16_t)0xDF00 && _dynamic->AVMAX != (int16_t)0xDF00 && _dynamic->AVMAX >= _dynamic->AVO)
     {
-        av_min = COERCE(CODE768_TO_RAW_AV(_dynamic->AVO), 8, 255);
-        av_max = COERCE(CODE768_TO_RAW_AV(_dynamic->AVMAX), 8, 255);
+#ifdef CONFIG_EXPO_CODE768_DETECT
+        /* Accept a lens which still reports the legacy raw codes (8..96). */
+        const int av_o_raw = (uint16_t) _dynamic->AVO > 0xFF
+            ? CODE768_TO_RAW_AV(_dynamic->AVO) : _dynamic->AVO;
+        const int av_max_raw = (uint16_t) _dynamic->AVMAX > 0xFF
+            ? CODE768_TO_RAW_AV(_dynamic->AVMAX) : _dynamic->AVMAX;
+#else
+        const int av_o_raw = CODE768_TO_RAW_AV(_dynamic->AVO);
+        const int av_max_raw = CODE768_TO_RAW_AV(_dynamic->AVMAX);
+#endif
+        av_min = COERCE(av_o_raw, 8, 255);
+        av_max = COERCE(av_max_raw, 8, 255);
     }
     // PROP_APERTURE is Canon's setting, which may come from another lens:
     // limit it again when the limits change (lens change, zoom), starting
@@ -3336,6 +3478,10 @@ static LVINFO_UPDATE_FUNC(temp_update)
 {
   #ifdef EFIC_CELSIUS
     LVINFO_BUFFER(8);
+
+    /* TempSvc publishes 0 until its first reading; raw - 128 would be -128 C. */
+    if (!efic_temp)
+        return;
     
     int t = EFIC_CELSIUS;
     /* in the chosen unit; the warning colours stay in Celsius */

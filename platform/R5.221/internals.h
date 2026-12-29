@@ -27,3 +27,9 @@
 /* Read-only battery percentage via Canon's battery report (and its
  * whitelisted 1-byte refresh request). */
 #define CONFIG_BATTERY_INFO
+
+/* R5.221 exposure properties are read-only in this build. R6.190 uses
+ * signed Code768 (APEX * 768) for them; R5 has not been confirmed, so
+ * accept both Code768 and the legacy one-byte 1/8-EV codes. Values are
+ * disambiguated by magnitude, without sending any property writes. */
+#define CONFIG_EXPO_CODE768_DETECT

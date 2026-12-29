@@ -235,9 +235,11 @@
 
 #ifdef CONFIG_5DC
 #define PROP_EFIC_TEMP          0x80030013
-#elif defined(CONFIG_R6_190)
+#elif defined(CONFIG_R6_190) || defined(CONFIG_R5_221)
 // No EFIC temperature property here. Use Canon's TempSvc sensor "A"
 // (I2C sensor read once a second), value is rounded deg C + 128.
+// R5 2.2.1 ROM has the same six TempSvc property ids; the R5 table
+// at 0xE0D4DDA0 lists DRAM/MIMI_L/MIMI_R/A/TFT/SH in that order.
 #define PROP_EFIC_TEMP          PROP_TEMP_A
 #else
 #define PROP_EFIC_TEMP          0x80030014

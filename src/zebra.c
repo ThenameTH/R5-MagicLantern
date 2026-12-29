@@ -4369,7 +4369,7 @@ livev_hipriority_task( void* unused )
         if (!diag_overlay_active)
         {
             diag_overlay_active = 1;
-            if (diag_overlay_activations < 12)
+            if (diag_overlay_activations < 4)
             {
                 diag_overlay_activations++;
                 r5diag_log("lv: overlay active %d lv=%d disp=%d draw=%d crop=%d idx=%d marks=%d dirty=%d",
