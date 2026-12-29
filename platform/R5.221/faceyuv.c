@@ -370,13 +370,44 @@ int lv_display_is_evf(void)
     return disp_outputs() == DISP_EVF;
 }
 
+#if defined(CONFIG_FACEYUV_R5_LCD_PHOTO)
+/* First R5 camera test: only the LCD photo mode verified by the probe.
+ * Its FaceYuv is 640x426 and fills ML's 3:2 area (y0 = 0, no 16:9 bars).
+ * EVF, movie and HDMI keep the old generic 1024x682/no-image layout. */
+static int r5_fy_photo_lcd(void)
+{
+    if (!lv || is_movie_mode())
+        return 0;
+    if (lv_display_is_evf())
+        return 0;
+    return RD(FY_SIZE) == ((426u << 16) | 640u);
+}
+#endif
+
 void faceyuv_lv_geometry(int * width, int * height, int * y0, int * off_169)
 {
+#if defined(CONFIG_FACEYUV_R5_LCD_PHOTO)
+    if (r5_fy_photo_lcd())
+    {
+        *width = 640;
+        *height = 426;
+        *y0 = 0;
+        *off_169 = 0;
+    }
+    else
+    {
+        *width = 1024;
+        *height = 682;
+        *y0 = 0;
+        *off_169 = 0;
+    }
+#else
     const struct fy_layout * l = fy_layout;
     *width = l->fy_w;
     *height = l->fy_h;
     *y0 = l->y0;
     *off_169 = l->off_169;
+#endif
 }
 
 void * faceyuv_lv_buffer(void)
@@ -384,6 +415,47 @@ void * faceyuv_lv_buffer(void)
     static uint32_t last_frame = 0;
     static int t_frame = 0, frame_seen = 0;
 
+#if defined(CONFIG_FACEYUV_R5_LCD_PHOTO)
+    static int last_supported = -1;
+    int supported = r5_fy_photo_lcd();
+    if (supported != last_supported)
+    {
+        last_supported = supported;
+        vram_params_set_dirty();
+        frame_seen = 0;
+        return NULL;
+    }
+    if (!supported)
+    {
+        frame_seen = 0;
+        return NULL;
+    }
+
+    uint32_t frame = 0;
+    uint32_t cpu = faceyuv_locate(&frame, 640, 426);
+    if (!cpu)
+        return NULL;
+
+    static int diag_logged = 0;
+    if (!diag_logged)
+    {
+        diag_logged = 1;
+        r5diag_log("fy: src active cpu=%08x frame=%d size=640x426", cpu, frame);
+    }
+
+    int now = get_ms_clock();
+    if (!frame_seen || frame != last_frame)
+    {
+        last_frame = frame;
+        t_frame = now;
+        frame_seen = 1;
+    }
+    else if (now - t_frame > FY_STALE_MS || now < t_frame)
+    {
+        return NULL;
+    }
+    return (void *) cpu;
+#else
     if (!lv)
     {
         frame_seen = 0;
@@ -432,6 +504,7 @@ void * faceyuv_lv_buffer(void)
     }
 
     return (void *) cpu;
+#endif
 }
 
 #ifdef CONFIG_FACEYUV_PROBE

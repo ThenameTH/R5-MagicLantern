@@ -35,16 +35,18 @@
 /* Speaker feedback through Canon's sound-effect layer. */
 #define FEATURE_BEEP
 
-/* ML overlays on Canon's clean LiveView INFO screen. R5.221 has no ML LV
- * YUV image source, so only the bitmap/geometry-based overlays are enabled:
- * global.draw plus Overlay > Cropmarks. Image-based overlays (zebra,
- * histogram, spotmeter, ...) intentionally stay off. */
+/* ML overlays on Canon's clean LiveView INFO screen. The image-based
+ * overlays (zebra, histogram, spotmeter, ...) stay off until each is
+ * validated against the FaceYuv source below. */
 #define FEATURE_GLOBAL_DRAW
 #define FEATURE_CROPMARKS
 
-/* Read-only R5 FaceYuv RAM probe; CONFIG_FACEYUV_LV must stay off until
- * the camera data and the display-dependent geometry are verified. */
+/* Read-only R5 FaceYuv RAM probe. CONFIG_FACEYUV_LV is now enabled for
+ * LCD photo mode only; EVF, movie, HDMI and display-dependent geometry
+ * remain unverified and fall back to the old no-image layout. */
 #define CONFIG_FACEYUV_PROBE
+#define CONFIG_FACEYUV_LV
+#define CONFIG_FACEYUV_R5_LCD_PHOTO
 
 /* R5-specific opt-in property-write policy (src/property.c). Keep
  * CONFIG_PROP_REQUEST_CHANGE off: every request must also be listed in
