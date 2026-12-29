@@ -2275,7 +2275,7 @@ PROP_HANDLER( PROP_LENS_DYNAMIC_DATA )
             diag_last_far != _dynamic->focus_far ||
             diag_last_st2 != _dynamic->st2)
         {
-            if (diag_last_pos != -1 && diag_changes < 60)
+            if (diag_last_pos != -1 && diag_changes < 200)
             {
                 diag_changes++;
                 r5diag_log("lens: change near=%d far=%d focusPos=%d st2=%d st3=%d",

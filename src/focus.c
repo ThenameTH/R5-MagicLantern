@@ -1318,8 +1318,17 @@ extern volatile uint8_t r5_lens_dyn_st2;
  * the conversion could produce a zero pulse count. Nothing is written. */
 static void r5_focus_log_factors(const char * when)
 {
-    r5diag_log("focus: factors %s f48=%08x f4c=%08x b6a=%02x/%04x ba4=%02x c10=%02x bf4=%02x lf358=%08x lf364=%08x",
+    int m8 = *(volatile uint8_t *)(uintptr_t) 0x12229;
+    uint32_t xe = 0, aa = 0;
+    if (m8 < 0x20)
+    {
+        xe = *(volatile uint32_t *)(uintptr_t)(0x134C84 + 0x3C + 0xEC * m8);
+        aa = *(volatile uint16_t *)(uintptr_t)(0x134C84 + 0x88 + 0xEC * m8);
+    }
+    r5diag_log("focus: factors %s m8=%02x xe=%08x aa=%08x f44=%08x f48=%08x f4c=%08x b6a=%02x/%04x ba4=%02x c10=%02x bf4=%02x b88=%08x bfc=%08x lf358=%08x lf364=%08x",
                when,
+               m8, xe, aa,
+               *(volatile uint32_t *)(uintptr_t) 0x12244,
                *(volatile uint32_t *)(uintptr_t) 0x12248,
                *(volatile uint32_t *)(uintptr_t) 0x1224C,
                *(volatile uint8_t *)(uintptr_t) 0x134B6A,
@@ -1327,8 +1336,33 @@ static void r5_focus_log_factors(const char * when)
                *(volatile uint8_t *)(uintptr_t) 0x134BA4,
                *(volatile uint8_t *)(uintptr_t) 0x134C10,
                *(volatile uint8_t *)(uintptr_t) 0x134BF4,
+               *(volatile uint32_t *)(uintptr_t) 0x134BE8,
+               *(volatile uint32_t *)(uintptr_t) 0x134C5C,
                *(volatile uint32_t *)(uintptr_t) 0x1F358,
                *(volatile uint32_t *)(uintptr_t) 0x1F364);
+}
+
+/* Read-only recomputation of the handler's final-clamp minimum X
+ * (0xE0A9EB40) and of the conversion factor A used by 0xE0AE4148. */
+static int r5_focus_min_scale(void)
+{
+    if (*(volatile uint8_t *)(uintptr_t) 0x134C10 == 1)
+    {
+        int m8 = *(volatile uint8_t *)(uintptr_t) 0x12229;
+        if (m8 >= 0x20) return 0;
+        uint32_t e = *(volatile uint32_t *)(uintptr_t)(0x134C84 + 0x3C + 0xEC * m8);
+        return (int)(e / 10);
+    }
+    uint16_t mode = *(volatile uint16_t *)(uintptr_t) 0x134B6A;
+    if (mode == 0x30 || mode == 0x34 || mode == 0x35) return 6;
+    return *(volatile uint8_t *)(uintptr_t) 0x134BA4 ? 1 : 4;
+}
+
+static uint32_t r5_focus_conv_A(void)
+{
+    int m8 = *(volatile uint8_t *)(uintptr_t) 0x12229;
+    if (m8 >= 0x20) return 0;
+    return *(volatile uint16_t *)(uintptr_t)(0x134C84 + 0x88 + 0xEC * m8);
 }
 
 static int r5_focus_wait_st2_idle(int timeout_ms)
@@ -1452,9 +1486,17 @@ static void r5_focus_step_test_work()
      * number of steps. No gate or state property is written. */
     #define R5F_STEPS 8
     r5_focus_log_factors("start");
+    int xmin = r5_focus_min_scale();
+    uint32_t convA = r5_focus_conv_A();
+    r5diag_log("focus: potential xmin=%d A=%u send_unit=%d send_amt2=%d",
+               xmin, (unsigned) convA, xmin > 0,
+               (xmin > 0 || convA > 0));
+    info_led_on();
+    NotifyBox(1500, "Focus test running - wait");
     int active_cmd = 0;
     int moved_steps = 0;
     const int32_t cmds[2] = { 1, 0x8001 };
+    if (xmin > 0)
     for (int phase = 0; phase < 2 && !moved_steps; phase++)
     {
         int32_t cmdv = cmds[phase];
@@ -1480,6 +1522,10 @@ static void r5_focus_step_test_work()
             }
             int base = lens_info.focus_pos;
             int32_t cmd = cmdv;
+            if (cmdv == 1)
+                NotifyBox(450, "Focus test: near step %d/%d", s, R5F_STEPS);
+            else
+                NotifyBox(450, "Focus test: far step %d/%d", s, R5F_STEPS);
             r5diag_log("focus: send cmd=%x step=%d gate=%d st2=%d pos=%d",
                        cmdv, s, (int) r5_focus_gate_main(), r5_lens_dyn_st2, base);
             prop_request_change(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4);
@@ -1505,7 +1551,11 @@ static void r5_focus_step_test_work()
             msleep(300);
         }
     }
-    if (!moved_steps)
+    else
+    {
+        r5diag_log("focus: skip unit steps xmin=0");
+    }
+    if (!moved_steps && (xmin > 0 || convA > 0))
     {
         /* Fallback: one single request of amount 2 per direction. Canon's
          * own daflvd/PTP encoding proves these values; amount 3 stays
@@ -1529,6 +1579,10 @@ static void r5_focus_step_test_work()
             }
             int base = lens_info.focus_pos;
             int32_t cmd = cmds2[i];
+            if (cmd == 2)
+                NotifyBox(450, "Focus test: near x2");
+            else
+                NotifyBox(450, "Focus test: far x2");
             r5diag_log("focus: send amt2 cmd=%x gate=%d st2=%d pos=%d",
                        cmd, (int) r5_focus_gate_main(), r5_lens_dyn_st2, base);
             prop_request_change(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4);
@@ -1552,6 +1606,10 @@ static void r5_focus_step_test_work()
                        cmd, lens_info.focus_pos, r5_lens_dyn_st2);
             msleep(400);
         }
+    }
+    else if (!moved_steps)
+    {
+        r5diag_log("focus: skip amt2 xmin=0 A=0");
     }
     if (!moved_steps)
     {
@@ -1581,6 +1639,7 @@ static void r5_focus_step_test_work()
         }
         int base = lens_info.focus_pos;
         int32_t cmd = rev_cmd;
+        NotifyBox(450, "Focus test: return %d/%d", r, moved_steps);
         r5diag_log("focus: send reverse cmd=%x r=%d/%d gate=%d pos=%d",
                    rev_cmd, r, moved_steps, (int) r5_focus_gate_main(), base);
         prop_request_change(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4);
@@ -1612,6 +1671,7 @@ static void r5_focus_step_test_work()
     NotifyBox(4000, "Focus step test done");
 
 done:
+    info_led_off();
     r5_focus_step_running = 0;
 }
 

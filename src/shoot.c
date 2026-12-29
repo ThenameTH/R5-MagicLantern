@@ -5599,7 +5599,7 @@ shoot_task( void* unused )
             uint32_t gate = *(volatile uint32_t *)(uintptr_t) 0x120BC;
             if (gate != diag_gate_last)
             {
-                if (diag_gate_changes < 60)
+                if (diag_gate_changes < 160)
                 {
                     diag_gate_changes++;
                     r5diag_log("gate: main=%d half=%d lv=%d menu=%d sec=%08x secC=%08x",

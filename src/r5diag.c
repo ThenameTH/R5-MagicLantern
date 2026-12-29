@@ -26,7 +26,7 @@ void r5diag_log(const char * fmt, ...)
      * preempted task.  Dropping one line is preferable to corrupting a file
      * operation.  The RAM counter also bounds one boot's output. */
     uint32_t old = cli();
-    if (r5diag_busy || r5diag_lines >= 250)
+    if (r5diag_busy || r5diag_lines >= 1200)
     {
         sei(old);
         return;
