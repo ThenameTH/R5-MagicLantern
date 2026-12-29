@@ -1243,7 +1243,12 @@ static int r5_focus_pos_stable(int stable_ms, int timeout_ms)
     while (get_ms_clock() - t0 < timeout_ms)
     {
         if (!lv || lens_info.job_state || get_halfshutter_pressed() || gui_menu_shown())
+        {
+            r5diag_log("focus: settle abort lv=%d job=%d half=%d menu=%d pos=%d",
+                       lv, lens_info.job_state, get_halfshutter_pressed(),
+                       gui_menu_shown(), lens_info.focus_pos);
             return 0;
+        }
         msleep(50);
         int now = lens_info.focus_pos;
         if (now != pos)
@@ -1256,6 +1261,7 @@ static int r5_focus_pos_stable(int stable_ms, int timeout_ms)
             return 1;
         }
     }
+    r5diag_log("focus: settle timeout pos=%d", lens_info.focus_pos);
     return 0;
 }
 
@@ -1265,7 +1271,12 @@ static int r5_focus_wait_move(int old_pos, int * new_pos, int timeout_ms)
     while (get_ms_clock() - t0 < timeout_ms)
     {
         if (!lv || lens_info.job_state || get_halfshutter_pressed() || gui_menu_shown())
+        {
+            r5diag_log("focus: move abort lv=%d job=%d half=%d menu=%d pos=%d old=%d",
+                       lv, lens_info.job_state, get_halfshutter_pressed(),
+                       gui_menu_shown(), lens_info.focus_pos, old_pos);
             return 0;
+        }
         int pos = lens_info.focus_pos;
         if (pos != old_pos)
         {
@@ -1274,6 +1285,7 @@ static int r5_focus_wait_move(int old_pos, int * new_pos, int timeout_ms)
         }
         msleep(50);
     }
+    r5diag_log("focus: move timeout old=%d pos=%d", old_pos, lens_info.focus_pos);
     *new_pos = lens_info.focus_pos;
     return 0;
 }
@@ -1283,6 +1295,11 @@ static void r5_focus_step_test_work()
     if (r5_focus_step_running)
         return;
     r5_focus_step_running = 1;
+    r5diag_log("focus: work enter lv=%d movie=%d rec=%d manual=%d cont=%d job=%d pos=%d af=%d caf_ph=%d caf_mv=%d menu=%d",
+               lv, is_movie_mode(), RECORDING, is_manual_focus(), is_continuous_af(),
+               lens_info.job_state, lens_info.focus_pos, af_mode,
+               continuous_af_photo, continuous_af_movie, gui_menu_shown());
+    NotifyBox(800, "Focus test starting");
 
     if (gui_menu_shown())
         gui_stop_menu();
@@ -1292,27 +1309,33 @@ static void r5_focus_step_test_work()
 
     if (!lv || is_movie_mode() || RECORDING)
     {
-        NotifyBox(2000, "Focus test: use photo LiveView");
+        r5diag_log("focus: abort not photo lv=%d movie=%d rec=%d", lv, is_movie_mode(), RECORDING);
+        NotifyBox(4000, "Focus test: use photo LiveView");
         goto done;
     }
     if (is_manual_focus())
     {
-        NotifyBox(2000, "Focus test: switch lens to AF");
+        r5diag_log("focus: abort manual af=%d", af_mode);
+        NotifyBox(4000, "Focus test: switch lens to AF");
         goto done;
     }
     if (is_continuous_af())
     {
-        NotifyBox(2000, "Focus test: use One-Shot AF");
+        r5diag_log("focus: abort continuous caf_ph=%d caf_mv=%d af=%d",
+                   continuous_af_photo, continuous_af_movie, af_mode);
+        NotifyBox(4000, "Focus test: use One-Shot AF");
         goto done;
     }
     if (lens_info.job_state || lens_info.focus_pos == 0xFFFF)
     {
-        NotifyBox(2000, "Focus test: no focus position");
+        r5diag_log("focus: abort job=%d pos=%d",
+                   lens_info.job_state, lens_info.focus_pos);
+        NotifyBox(4000, "Focus test: no focus position");
         goto done;
     }
     if (!r5_focus_pos_stable(300, 2000))
     {
-        NotifyBox(2000, "Focus test: focus not stable");
+        NotifyBox(4000, "Focus test: focus not stable");
         goto done;
     }
 
@@ -1328,12 +1351,12 @@ static void r5_focus_step_test_work()
                ack, pos_near, moved, lv_focus_status);
     if (!moved)
     {
-        NotifyBox(2000, "Focus test: near did not move");
+        NotifyBox(4000, "Focus test: near did not move");
         goto done;
     }
     if (!r5_focus_pos_stable(300, 2000))
     {
-        NotifyBox(2000, "Focus test: near not stable");
+        NotifyBox(4000, "Focus test: near not stable");
         goto done;
     }
     pos_near = lens_info.focus_pos;
@@ -1348,18 +1371,18 @@ static void r5_focus_step_test_work()
                ack, pos_far, moved, lv_focus_status);
     if (!moved)
     {
-        NotifyBox(2000, "Focus test: far did not move");
+        NotifyBox(4000, "Focus test: far did not move");
         goto done;
     }
     if (!r5_focus_pos_stable(300, 2000))
     {
-        NotifyBox(2000, "Focus test: far not stable");
+        NotifyBox(4000, "Focus test: far not stable");
         goto done;
     }
     pos_far = lens_info.focus_pos;
     r5diag_log("focus: done start=%d near=%d far=%d", start, pos_near, pos_far);
     beep();
-    NotifyBox(2000, "Focus step test done");
+    NotifyBox(4000, "Focus step test done");
 
 done:
     r5_focus_step_running = 0;
@@ -1367,6 +1390,8 @@ done:
 
 static MENU_SELECT_FUNC(r5_focus_step_test_action)
 {
+    r5diag_log("focus: action fired menu=%d lv=%d af=%d caf_ph=%d caf_mv=%d",
+               gui_menu_shown(), lv, af_mode, continuous_af_photo, continuous_af_movie);
     run_in_separate_task(r5_focus_step_test_work, 0);
 }
 
@@ -1378,9 +1403,8 @@ static struct menu_entry focus_menu[] = {
         .name = "R5 Focus Step Test",
         .select = r5_focus_step_test_action,
         .icon_type = IT_ACTION,
-        .depends_on = DEP_LIVEVIEW | DEP_AUTOFOCUS | DEP_PHOTO_MODE | DEP_NOT_CONTINUOUS_AF,
         .help = "Send one near and one far unit focus step, using focusPos feedback.",
-        .help2 = "Debug probe only: do not touch the camera or shutter while it runs.",
+        .help2 = "Debug probe: requires photo LiveView, AF lens, One-Shot AF. Do not touch the camera while it runs.",
     },
 #endif
     #ifdef FEATURE_FOLLOW_FOCUS
