@@ -162,26 +162,14 @@ static void asif_stop_cbr()
 /* synchronous: returns when the sound has ended; buf from fio_malloc */
 static void play_beep_ex(int16_t* buf, int N, int sample_rate)
 {
-    r5diag_log("beep: play_ex enter buf=%08x samples=%d rate=%d",
-               (unsigned)(uintptr_t) buf, N, sample_rate);
-
     /* Canon asserts on cacheable buffers that are not 32-byte aligned,
      * and on addresses from 0xC0000000 */
     if ((uint32_t) buf < 0x40000000 || (uint32_t) buf >= 0xC0000000)
-    {
-        r5diag_log("beep: play_ex rejected address");
         return;
-    }
     if (sample_rate != 48000 && sample_rate != 24000)
-    {
-        r5diag_log("beep: play_ex rejected rate");
         return;
-    }
     if (!MEM(SE_BEEP_OBJ))
-    {
-        r5diag_log("beep: play_ex rejected null ABeep object");
         return;
-    }
 
     struct se_beep_req req = {
         .kind       = 1,
@@ -193,12 +181,8 @@ static void play_beep_ex(int16_t* buf, int N, int sample_rate)
     };
 
     beep_playing = 1;
-    r5diag_log("beep: play_ex waiting ABeep %08x state=%d",
-               (unsigned) MEM(SE_BEEP_OBJ), se_pcm_state());
     SE_PlayPWMWait(1);
-    r5diag_log("beep: play_ex SE_PlayPWMWait returned; calling SE_BeepStart");
     SE_BeepStart(0, &req);
-    r5diag_log("beep: play_ex SE_BeepStart returned; state=%d", se_pcm_state());
 
     /* Canon's sound task may start it late, e.g. while a screenshot
      * converts the screen (seen on camera: a 1 s timeout from the request
@@ -210,23 +194,17 @@ static void play_beep_ex(int16_t* buf, int N, int sample_rate)
     {
         msleep(20);
     }
-    r5diag_log("beep: play_ex wait-start done; state=%d elapsed=%d",
-               se_pcm_state(), get_ms_clock() - t0);
     int duration_ms = N * 1000 / sample_rate + 500;
     t0 = get_ms_clock();
     while (!se_pcm_idle() && get_ms_clock() - t0 < duration_ms)
     {
         msleep(20);
     }
-    r5diag_log("beep: play_ex wait-end done; state=%d elapsed=%d",
-               se_pcm_state(), get_ms_clock() - t0);
     if (!se_pcm_idle())
     {
-        r5diag_log("beep: play_ex stopping");
         SE_BeepStop(1);
     }
     beep_playing = 0;
-    r5diag_log("beep: play_ex done");
 }
 
 /* One preemptible pass of the shutter PCM.  target is the request count this
@@ -285,25 +263,14 @@ static int play_beep_custom_once(int16_t * buf, int N, int sample_rate,
  * accumulate. */
 static void play_custom_pcm_loop(void)
 {
-    int plays = 0;
-    static int diag_single_plays;
-    static int diag_loop_logs;
-
-    if (diag_loop_logs < 4)
-    {
-        diag_loop_logs++;
-        r5diag_log("custom: loop start requests=%d",
-                   (int)custom_pcm_requests);
-    }
-
     for (;;)
     {
         uint32_t old = cli();
         unsigned int target = custom_pcm_requests;
         sei(old);
 
-        plays += play_beep_custom_once(custom_pcm_buf, custom_pcm_samples,
-                                       custom_pcm_rate, target);
+        play_beep_custom_once(custom_pcm_buf, custom_pcm_samples,
+                              custom_pcm_rate, target);
 
         old = cli();
         if (custom_pcm_requests == target)
@@ -315,10 +282,6 @@ static void play_custom_pcm_loop(void)
         }
         sei(old);
     }
-
-    if (plays > 1 || diag_single_plays++ < 4)
-        r5diag_log("custom: done requests=%d plays=%d",
-                   (int)custom_pcm_requests, plays);
 }
 
 static void play_beep(int16_t* buf, int N)
@@ -832,16 +795,6 @@ static struct semaphore * beep_sem;
 int beep_queue_wav_pcm(int16_t *buf, int samples, int sample_rate)
 {
     extern int ml_started;
-    static int diag_qlogs;
-    int log_this = diag_qlogs < 6;
-
-    if (log_this)
-    {
-        diag_qlogs++;
-        r5diag_log("beepq: enter buf=%08x samples=%d rate=%d started=%d playing=%d type=%d active=%d",
-                   (unsigned)(uintptr_t) buf, samples, sample_rate,
-                   ml_started, beep_playing, beep_type, custom_pcm_active);
-    }
     if (!buf || samples <= 0) return 0;
     if (sample_rate != 48000 && sample_rate != 24000) return 0;
     /* The shutter property handler may run before beep_init()/beep_task():
@@ -856,15 +809,10 @@ int beep_queue_wav_pcm(int16_t *buf, int samples, int sample_rate)
         if (!custom_pcm_active)
         {
             sei(old);
-            if (log_this)
-                r5diag_log("beepq: rejected busy type=%d", beep_type);
             return 0;
         }
         custom_pcm_requests++;
         sei(old);
-        if (log_this)
-            r5diag_log("beepq: retrigger requests=%d",
-                       (int)custom_pcm_requests);
         return 1;
     }
 
@@ -877,9 +825,6 @@ int beep_queue_wav_pcm(int16_t *buf, int samples, int sample_rate)
     custom_pcm_requests++;
     beep_playing = 1;
     sei(old);
-    if (log_this)
-        r5diag_log("beepq: initial requests=%d; giving semaphore",
-                   (int)custom_pcm_requests);
     give_semaphore(beep_sem);
     return 1;
 }
@@ -997,7 +942,6 @@ TASK_CREATE( "write_q_task", write_q_task, 0, 0x16, 0x1000 );
 
 static void beep_task()
 {
-    r5diag_log("beep: task entered");
     TASK_LOOP
     {
         take_semaphore( beep_sem, 0 );
