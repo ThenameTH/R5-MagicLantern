@@ -250,6 +250,8 @@ static MENU_SELECT_FUNC(shutter_sound_reload_fn)
         NotifyBox(2500, "Shutter sound: missing or unsupported WAV");
 }
 
+/* Top-level menu arrays are added with their exact COUNT and must not have a
+ * MENU_EOL entry; MENU_EOL is the sentinel used by child/submenu arrays. */
 static struct menu_entry shutter_sound_menus[] =
 {
     {
@@ -271,7 +273,6 @@ static struct menu_entry shutter_sound_menus[] =
         .icon_type = IT_ACTION,
         .help = "Reload ML/SOUNDS/SHUTTER.WAV from the card.",
     },
-    MENU_EOL,
 };
 
 static void shutter_sound_init(void *unused)
