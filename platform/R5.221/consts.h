@@ -345,6 +345,12 @@ extern int lv_display_is_evf(void);     /* faceyuv.c: the EVF alone is on */
 extern int r5_halfshutter_pressed(void);
 #define HALFSHUTTER_PRESSED         (r5_halfshutter_pressed())
 
+/* Bulb Timer timing: initial R5 values extrapolated from older ports,
+ * not yet measured on R5. Use a long exposure for the first test and
+ * tune after the camera log/Exif is compared with the requested time. */
+#define BULB_MIN_EXPOSURE           1000
+#define BULB_EXPOSURE_CORRECTION    100
+
 /* CONFIG_SW12_VIA_CC: Canon's shutter switch path, read only by ML.
  * "cc" is Canon's CameraConductor object; CC_SW1_CBR / CC_SW2_CBR (stubs.S)
  * write its switch bytes and post its switch events. R5 2.2.1 has the

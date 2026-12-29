@@ -5677,6 +5677,17 @@ shoot_task( void* unused )
                 }
                 if (!get_halfshutter_pressed() || !job_state_ready_to_take_pic()) { info_led_off(); continue; }
                 
+#if defined(CONFIG_R5_221)
+                /* R5 first test: drive-mode writes are still blocked, so
+                 * require single drive instead of risking a burst. */
+                if (drive_mode != DRIVE_SINGLE)
+                {
+                    NotifyBox(2000, "Bulb Timer: set single drive");
+                    info_led_off();
+                    continue;
+                }
+#endif
+
                 beep();
                 info_led_blink(1,50,50); // short blink so you know bulb timer was triggered
                 info_led_on();
@@ -5708,7 +5719,37 @@ shoot_task( void* unused )
                     continue;
                 }
                 info_led_off();
+#if defined(CONFIG_R5_221)
+                /* The countdown can be interrupted or the camera controls
+                 * changed by the user; recheck before starting a long hold. */
+                if (!is_bulb_mode() || drive_mode != DRIVE_SINGLE)
+                {
+                    NotifyBox(2000, "Bulb Timer: select Bulb + single drive");
+                    continue;
+                }
+#endif
+#ifdef CONFIG_R5_SW12_PROBE
+                {
+                    static int diag_bulb_starts;
+                    if (diag_bulb_starts < 4)
+                    {
+                        diag_bulb_starts++;
+                        r5diag_log("bulb: start duration=%d drive=%d", d, drive_mode);
+                    }
+                }
+#endif
+                int t_bulb_start = get_ms_clock();
                 bulb_take_pic(d * 1000);
+#ifdef CONFIG_R5_SW12_PROBE
+                {
+                    static int diag_bulb_done;
+                    if (diag_bulb_done < 4)
+                    {
+                        diag_bulb_done++;
+                        r5diag_log("bulb: done elapsed=%d", get_ms_clock() - t_bulb_start);
+                    }
+                }
+#endif
             }
         }
         #endif

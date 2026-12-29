@@ -20,6 +20,11 @@
 /* Track LiveView state from PROP_LV_ACTION (foundation for LV features). */
 #define CONFIG_LIVEVIEW
 
+/* Bulb Timer needs the real bulb_take_pic() body (guarded by CONFIG_BULB).
+ * B-mode entry is still being validated; the first test can start the
+ * camera already in M with the B shutter selected. */
+#define CONFIG_BULB
+
 /* R5 speaker feedback via Canon's sound-effect layer (SE_BeepStart). */
 #define CONFIG_BEEP
 #define CONFIG_BEEP_SE
