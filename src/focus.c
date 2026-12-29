@@ -24,6 +24,7 @@
 #include "r5diag.h"
 extern volatile uint16_t r5_lens_dyn_near;
 extern volatile uint16_t r5_lens_dyn_far;
+extern int r5_focus_last_signed_steps;
 #endif
 
 #ifdef FEATURE_LCD_SENSOR_SHORTCUTS
@@ -467,7 +468,11 @@ focus_stack(
         NotifyBox(1000, "Pre-focusing %d steps...", ABS(num_steps*pre_focus) );
         focus_stack_ensure_preconditions();
         if (LensFocus(-num_steps*pre_focus) == 0) { beep(); return; }
+#if defined(CONFIG_R5_221)
+        focus_moved_total += r5_focus_last_signed_steps;
+#else
         focus_moved_total -= (num_steps*pre_focus);
+#endif
     }
 
     int i, real_steps;
@@ -509,7 +514,11 @@ focus_stack(
         NotifyBox(1000, "Focusing %d steps...", ABS(real_steps)); msleep(500);
         if (LensFocus(real_steps) == 0)
             break;
+#if defined(CONFIG_R5_221)
+        focus_moved_total += r5_focus_last_signed_steps;
+#else
         focus_moved_total += real_steps;
+#endif
 
         if (focus_flash_delay) wait_notify(focus_flash_delay, "Delaying...");
     }
