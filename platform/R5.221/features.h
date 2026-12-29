@@ -42,6 +42,11 @@
 #define FEATURE_GLOBAL_DRAW
 #define FEATURE_CROPMARKS
 
+/* R5-specific opt-in property-write policy (src/property.c). Keep
+ * CONFIG_PROP_REQUEST_CHANGE off: every request must also be listed in
+ * prop_write_allow[] and pass the exact length/value check for R5. */
+#define CONFIG_R5_PROP_WRITE_FRAMEWORK
+
 #undef CONFIG_CRASH_LOG
 #undef CONFIG_PROP_REQUEST_CHANGE
 #undef CONFIG_AUTOBACKUP_ROM

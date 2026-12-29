@@ -404,6 +404,30 @@ static int is_prop_allowed(uint32_t property)
 }
 #endif
 
+#if defined(CONFIG_R5_PROP_WRITE_FRAMEWORK) && defined(CONFIG_DIGIC_678X)
+/* R5's conservative write policy. The generic CONFIG_PROP_REQUEST_CHANGE
+ * switch stays off; this list is the only path by which a property request
+ * may reach Canon. A property needs both a prop_write_allow[] entry and
+ * an exact length/value rule here. */
+static int r5_prop_write_allowed(unsigned property, const void * addr, size_t len)
+{
+    if (!addr || !is_prop_allowed(property))
+        return 0;
+
+    switch (property)
+    {
+        case PROP_BATTERY_REPORT:
+            return len == 1 && *(const uint8_t *) addr == 31;
+        case PROP_REBOOT:
+            return len == 4 && *(const uint32_t *) addr == 0;
+        case PROP_TVAF_CONTINUOUS_STATE:
+            return len == 4 && *(const uint32_t *) addr <= 1;
+        default:
+            return 0;
+    }
+}
+#endif
+
 /**
  * This is just a safe wrapper for changing camera settings (well... only slightly safer than Canon's)
  * Double-check the len parameter => less chances that our call will cause permanent damage.
@@ -428,6 +452,15 @@ static int is_prop_allowed(uint32_t property)
 
 void prop_request_change(unsigned property, const void* addr, size_t len)
 {
+#if defined(CONFIG_R5_PROP_WRITE_FRAMEWORK) && defined(CONFIG_DIGIC_678X)
+    if (r5_prop_write_allowed(property, addr, len))
+    {
+        extern void _prop_request_change(unsigned property, const void* addr, size_t len);
+        _prop_request_change(property, addr, len);
+    }
+    return;
+#endif
+
 #ifndef CONFIG_PROP_REQUEST_CHANGE
     /* Without property writes, a few requests that change no setting are
      * still sent, each in the exact form Canon's own code uses, and on D678
