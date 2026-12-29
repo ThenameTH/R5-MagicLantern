@@ -2707,8 +2707,17 @@ void ensure_bulb_mode()
         prop_request_change( PROP_SHUTTER_AUTO, &shutter, 4 );  /* todo: is this really needed? */
 #endif
     
+#if defined(CONFIG_R5_221)
+    /* R5's display_idle() includes GUI constraints that are not reliable in
+     * B mode. Do not block a long exposure forever; the Bulb Timer trigger
+     * already checks LV/job state explicitly. */
+    SetGUIRequestMode(0);
+    for (int i = 0; i < 20 && !display_idle(); i++)
+        msleep(100);
+#else
     SetGUIRequestMode(0);
     while (!display_idle()) msleep(100);
+#endif
 
     ReleaseRecursiveLock(shoot_task_rlock);
 
@@ -5686,14 +5695,41 @@ shoot_task( void* unused )
         #endif
         
         #ifdef FEATURE_BULB_TIMER
+#if defined(CONFIG_R5_221)
+        static int r5_bulb_was_ready_not_pressed = 0;
+        int r5_bulb_pressed = get_halfshutter_pressed();
+        int r5_bulb_ready = bulb_timer && is_bulb_mode() && !gui_menu_shown()
+                            && lv && !RECORDING && job_state_ready_to_take_pic();
+        int r5_bulb_trigger = r5_bulb_was_ready_not_pressed && r5_bulb_ready && r5_bulb_pressed;
+        r5_bulb_was_ready_not_pressed = r5_bulb_ready && !r5_bulb_pressed;
+#if defined(CONFIG_R5_SW12_PROBE)
+        {
+            static int prev_half = 0;
+            static int diag_half;
+            if (r5_bulb_pressed && !prev_half && diag_half < 8)
+            {
+                diag_half++;
+                r5diag_log("bulb: half mode=%d timer=%d bulb=%d menu=%d idle=%d lv=%d ready=%d drive=%d gui=%d lvdisp=%d",
+                           shooting_mode, bulb_timer, is_bulb_mode(), gui_menu_shown(),
+                           display_idle(), lv, job_state_ready_to_take_pic(),
+                           drive_mode, CURRENT_GUI_MODE, lv_disp_mode);
+            }
+            prev_half = r5_bulb_pressed;
+        }
+#endif
+#endif
         if (bulb_timer && is_bulb_mode() && !gui_menu_shown())
         {
+#if defined(CONFIG_R5_221)
+            int trigger_condition = r5_bulb_trigger;
+#else
             // look for a transition of half-shutter during idle state
             static int was_idle_not_pressed = 0;
             int is_idle_not_pressed = !get_halfshutter_pressed() && display_idle();
             int is_idle_and_pressed = get_halfshutter_pressed() && display_idle();
             int trigger_condition = was_idle_not_pressed && is_idle_and_pressed;
             was_idle_not_pressed = is_idle_not_pressed;
+#endif
             if (trigger_condition)
             {
                 info_led_on();
@@ -5731,7 +5767,12 @@ shoot_task( void* unused )
                 NotifyBox(2000, "[2s] Bulb timer: %s", format_time_hours_minutes_seconds(d));
                 info_led_on();
                 wait_till_next_second();
+#if defined(CONFIG_R5_221)
+                if (get_halfshutter_pressed() || !lv || RECORDING || gui_menu_shown() ||
+                    m0 != shooting_mode || !job_state_ready_to_take_pic())
+#else
                 if (get_halfshutter_pressed() || !display_idle() || m0 != shooting_mode || !job_state_ready_to_take_pic()) 
+#endif
                 {
                     NotifyBox(2000, "Bulb timer canceled.");
                     info_led_off();
@@ -5740,7 +5781,12 @@ shoot_task( void* unused )
                 NotifyBox(2000, "[1s] Bulb timer: %s", format_time_hours_minutes_seconds(d));
                 info_led_on();
                 wait_till_next_second();
+#if defined(CONFIG_R5_221)
+                if (get_halfshutter_pressed() || !lv || RECORDING || gui_menu_shown() ||
+                    m0 != shooting_mode || !job_state_ready_to_take_pic())
+#else
                 if (get_halfshutter_pressed() || !display_idle() || m0 != shooting_mode || !job_state_ready_to_take_pic()) 
+#endif
                 {
                     NotifyBox(2000, "Bulb timer canceled.");
                     info_led_off();
