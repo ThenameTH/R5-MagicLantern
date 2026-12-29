@@ -19,6 +19,7 @@
 #include "dryos.h"
 #include "property.h"
 #include "bmp.h"
+#include "r5diag.h"
 
 #ifdef CONFIG_DIGIC_678X
 #include "property_whitelist.h"
@@ -192,6 +193,8 @@ void prop_add_internal_handlers ()
 #endif
         prop_add_handler(handler->property, handler->handler);
     }
+    r5diag_log("prop: internal handlers=%d unique_props=%d",
+               actual_num_handlers, actual_num_properties);
 }
 
 /* this unregisters all ML handlers from canon fiormware */
@@ -215,6 +218,8 @@ prop_register_handlers()
     {
         registered = 1;
         registered_props = actual_num_properties;
+        r5diag_log("prop: registering slave props=%d handlers=%d",
+                   actual_num_properties, actual_num_handlers);
         prop_register_slave(
             property_list,
             actual_num_properties,
@@ -222,6 +227,7 @@ prop_register_handlers()
             NULL,
             global_token_handler
         );
+        r5diag_log("prop: registration returned");
         return;
     }
 #if !defined(CONFIG_UNREGISTER_PROP)
@@ -238,7 +244,10 @@ prop_register_handlers()
         unsigned * const list = &property_list[registered_props];
         const int count = actual_num_properties - registered_props;
         registered_props = actual_num_properties;
+        r5diag_log("prop: registering extra slave props=%d total=%d",
+                   count, actual_num_handlers);
         prop_register_slave(list, count, extra_property_handler, (void *) slave, extra_token_handlers[slave]);
+        r5diag_log("prop: extra registration returned");
     }
 #endif
 }
@@ -266,7 +275,9 @@ prop_update_registration()
 void
 prop_init( void* unused )
 {
+    r5diag_log("prop: prop_init begin");
     prop_reset_registration();
+    r5diag_log("prop: prop_init done");
 }
 
 #if 0

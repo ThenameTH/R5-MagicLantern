@@ -19,6 +19,7 @@
 #include "tasks.h"
 #include "beep.h"
 #include "propvalues.h"
+#include "r5diag.h"
 #include <string.h>
 
 #define SHUTTER_SOUND_PATH      "ML/SOUNDS/SHUTTER.WAV"
@@ -64,17 +65,25 @@ static void unload_shutter_wav(void)
 /* Returns 1 when a playable buffer is loaded. */
 static int load_shutter_wav(void)
 {
+    r5diag_log("load: begin loaded=%d", shutter_pcm ? 1 : 0);
     if (shutter_pcm)
         return 1;
 
     uint32_t file_size = 0;
-    if (FIO_GetFileSize(SHUTTER_SOUND_PATH, &file_size) != 0)
+    int fs_rc = FIO_GetFileSize(SHUTTER_SOUND_PATH, &file_size);
+    r5diag_log("load: FIO_GetFileSize rc=%d size=%u", fs_rc, (unsigned) file_size);
+    if (fs_rc != 0)
         return 0;
     if (file_size < 44 || file_size > SHUTTER_SOUND_MAX_FILE)
+    {
+        r5diag_log("load: rejected file size");
         return 0;
+    }
 
     int size = 0;
     uint8_t *file = read_entire_file(SHUTTER_SOUND_PATH, &size);
+    r5diag_log("load: read_entire_file ptr=%08x size=%d",
+               (unsigned)(uintptr_t) file, size);
     if (!file)
         return 0;
 
@@ -122,6 +131,8 @@ static int load_shutter_wav(void)
                 off++;
         }
 
+        r5diag_log("load: fmt_ok=%d pcm_off=%d pcm_len=%d rate=%d",
+                   fmt_ok, pcm_off, pcm_len, rate);
         if (fmt_ok && pcm_off && pcm_len > 0 && !(pcm_len & 1) &&
             pcm_len <= (int)SHUTTER_SOUND_MAX_DATA)
         {
@@ -129,6 +140,8 @@ static int load_shutter_wav(void)
              * zero-pad the tail so the length is also a multiple of 32. */
             int padded = (pcm_len + 31) & ~31;
             uint8_t *buf = (uint8_t *)fio_malloc((size_t)padded);
+            r5diag_log("load: fio_malloc(%d) -> %08x",
+                       padded, (unsigned)(uintptr_t) buf);
             if (buf)
             {
                 memset(buf, 0, (size_t)padded);
@@ -141,6 +154,8 @@ static int load_shutter_wav(void)
     }
 
     fio_free(file);
+    r5diag_log("load: finished ok=%d pcm=%08x bytes=%d",
+               ok, (unsigned)(uintptr_t) pcm, pcm_size);
     if (!ok)
         return 0;
 
@@ -157,25 +172,46 @@ static int load_shutter_wav(void)
 static void shutter_sound_load_task(void *unused)
 {
     (void)unused;
+    r5diag_log("loadtask: entered ml_started=%d", ml_started);
     while (!ml_started)
         msleep(100);
+    r5diag_log("loadtask: ml_started observed; sleeping 1000 ms");
     msleep(1000);
-    load_shutter_wav();
+    r5diag_log("loadtask: loading WAV");
+    int ok = load_shutter_wav();
+    r5diag_log("loadtask: load returned ok=%d pcm=%d", ok, shutter_pcm ? 1 : 0);
     shutter_ready = 1;
+    r5diag_log("loadtask: shutter_ready=1");
 }
 TASK_CREATE("shutter_sound_load", shutter_sound_load_task, 0, 0x1f, 0x1000);
 
 static int shutter_sound_play(void)
 {
+    r5diag_log("play: enter pcm=%d started=%d ready=%d",
+               shutter_pcm ? 1 : 0, ml_started, shutter_ready);
     if (!shutter_pcm || !ml_started)
+    {
+        r5diag_log("play: rejected (not loaded or ML not started)");
         return 0;
-    return beep_queue_wav_pcm((int16_t *)shutter_pcm,
-                              shutter_pcm_samples, shutter_pcm_rate);
+    }
+    int r = beep_queue_wav_pcm((int16_t *)shutter_pcm,
+                               shutter_pcm_samples, shutter_pcm_rate);
+    r5diag_log("play: queue returned %d", r);
+    return r;
 }
 
 PROP_HANDLER(PROP_RELEASE_COUNTER)
 {
     uint32_t total = (uint32_t)buf[0];
+    static int nlogs;
+    if (nlogs < 64)
+    {
+        nlogs++;
+        r5diag_log("release: total=%u len=%u base=%d last=%u started=%d ready=%d enabled=%d",
+                   (unsigned) total, (unsigned) len, have_release_baseline,
+                   (unsigned) last_release_count, ml_started, shutter_ready,
+                   shutter_sound_enabled);
+    }
 
     if (!have_release_baseline || !ml_started)
     {
@@ -184,6 +220,8 @@ PROP_HANDLER(PROP_RELEASE_COUNTER)
          * task exists, and playing then can lock the camera. */
         have_release_baseline = 1;
         last_release_count = total;
+        if (nlogs < 64)
+            r5diag_log("release: boot baseline updated");
         return;
     }
 
@@ -191,6 +229,7 @@ PROP_HANDLER(PROP_RELEASE_COUNTER)
     {
         /* counter reset (battery change, card swap, ...) */
         last_release_count = total;
+        r5diag_log("release: reset detected total=%u", (unsigned) total);
         return;
     }
 
@@ -201,7 +240,13 @@ PROP_HANDLER(PROP_RELEASE_COUNTER)
     if (shutter_sound_enabled && shutter_ready)
     {
         shutter_sound_triggers++;
+        r5diag_log("release: trigger=%d, playing", shutter_sound_triggers);
         shutter_sound_play();
+    }
+    else
+    {
+        r5diag_log("release: ignored enabled=%d ready=%d",
+                   shutter_sound_enabled, shutter_ready);
     }
 }
 
@@ -218,6 +263,7 @@ static MENU_SELECT_FUNC(shutter_sound_test_fn)
 {
     (void)priv;
     (void)delta;
+    r5diag_log("menu: Test shutter sound pressed");
     if (!shutter_sound_enabled)
     {
         NotifyBox(1500, "Shutter sound is disabled.");
@@ -225,6 +271,7 @@ static MENU_SELECT_FUNC(shutter_sound_test_fn)
     }
     if (!shutter_pcm)
         load_shutter_wav();
+    r5diag_log("menu: test loaded=%d", shutter_pcm ? 1 : 0);
     if (!shutter_pcm)
     {
         NotifyBox(2500, "Shutter sound: missing or unsupported WAV");
@@ -232,12 +279,15 @@ static MENU_SELECT_FUNC(shutter_sound_test_fn)
     }
     if (!shutter_sound_play())
         NotifyBox(1500, "Shutter sound: speaker busy");
+    else
+        r5diag_log("menu: test queued");
 }
 
 static MENU_SELECT_FUNC(shutter_sound_reload_fn)
 {
     (void)priv;
     (void)delta;
+    r5diag_log("menu: Reload pressed");
     if (beep_playing)
     {
         NotifyBox(1500, "Shutter sound: playback in progress");
@@ -248,6 +298,7 @@ static MENU_SELECT_FUNC(shutter_sound_reload_fn)
         NotifyBox(1500, "Shutter sound: loaded");
     else
         NotifyBox(2500, "Shutter sound: missing or unsupported WAV");
+    r5diag_log("menu: reload finished pcm=%d", shutter_pcm ? 1 : 0);
 }
 
 /* Top-level menu arrays are added with their exact COUNT and must not have a
@@ -278,6 +329,8 @@ static struct menu_entry shutter_sound_menus[] =
 static void shutter_sound_init(void *unused)
 {
     (void)unused;
+    r5diag_log("init: shutter begin total_shots=%d enabled=%d started=%d",
+               total_shots_count, shutter_sound_enabled, ml_started);
 
     /* The core property handler keeps this up to date if Canon posted the
      * release counter during boot; use it as a baseline so the first picture
@@ -288,7 +341,10 @@ static void shutter_sound_init(void *unused)
         have_release_baseline = 1;
     }
 
+    r5diag_log("init: baseline=%d last=%u; adding Audio menu",
+               have_release_baseline, (unsigned) last_release_count);
     menu_add("Audio", shutter_sound_menus, COUNT(shutter_sound_menus));
+    r5diag_log("init: menu_add returned");
 }
 
 INIT_FUNC("shutter.sound", shutter_sound_init);

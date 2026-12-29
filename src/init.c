@@ -39,6 +39,7 @@
 #include "boot-hack.h"
 #include "ml-cbr.h"
 #include "backtrace.h"
+#include "r5diag.h"
 
 extern int uart_printf(const char * fmt, ...);
 
@@ -412,6 +413,7 @@ static void my_big_init_task()
 {
     _mem_init();
     _find_ml_card();
+    r5diag_log("boot: card/mem init done");
 
     /* should we require SET for loading ML, or not? */
     extern int _set_at_startup;
@@ -451,6 +453,7 @@ static void my_big_init_task()
 #endif
 
     _load_fonts();
+    r5diag_log("boot: fonts done");
 
     // SJE not sure on best place to do this.  Before HELLO_WORLD is nice
     // if possible, needs to be after DryOS inits task scheduler.  I assume
@@ -477,9 +480,13 @@ static void my_big_init_task()
 
     call("DisablePowerSave");
     _ml_cbr_init();
+    r5diag_log("boot: menu_init begin");
     menu_init();
+    r5diag_log("boot: menu_init done; debug_init begin");
     debug_init();
+    r5diag_log("boot: debug_init done; call_init_funcs begin");
     call_init_funcs(); // among other things, this initialises modules
+    r5diag_log("boot: call_init_funcs done");
 
 #ifdef FEATURE_VRAM_RGBA
     if (!bmp_vram_indexed_ready())
@@ -492,6 +499,7 @@ static void my_big_init_task()
 #endif
 
     msleep(200); // leave some time for property handlers to run
+    r5diag_log("boot: 200 ms after init funcs");
 
 #ifdef CONFIG_XF605
     uart_printf("hello from ML, after early tasks");
@@ -504,9 +512,12 @@ static void my_big_init_task()
     #endif
 
     /* Read ML config. if feature disabled, nothing happens */
+    r5diag_log("boot: config_load begin");
     config_load();
+    r5diag_log("boot: config_load done");
     
     debug_init_stuff();
+    r5diag_log("boot: debug_init_stuff done; creating tasks");
 
     #ifdef FEATURE_GPS_TWEAKS
     gps_tweaks_startup_hook();
@@ -536,13 +547,16 @@ static void my_big_init_task()
         );
         ml_tasks++;
     }
+    r5diag_log("boot: %d tasks created", ml_tasks);
     
     msleep(500);
+    r5diag_log("boot: 500 ms after task creation");
 #ifdef CONFIG_XF605
     uart_printf("hello from ML, after late tasks");
 #endif
 
     ml_started = 1;
+    r5diag_log("boot: ml_started=1");
 }
 
 /** Blocks execution until config is read */
