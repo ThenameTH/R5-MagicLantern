@@ -49,6 +49,9 @@
 #ifdef CONFIG_FACEYUV_PROBE
 void r5_faceyuv_probe(void);
 #endif
+#ifdef CONFIG_R5_SW12_PROBE
+void r5_sw12_probe_poll(void);
+#endif
 
 /* todo: move battery stuff in battery.c */
 #include "battery.h"
@@ -4298,6 +4301,18 @@ livev_hipriority_task( void* unused )
     {
         //~ vsync(&YUV422_LV_BUFFER_DISPLAY_ADDR);
         fps_ticks++;
+
+#ifdef CONFIG_R5_SW12_PROBE
+        {
+            static int sw12_probe_ms;
+            int now = get_ms_clock();
+            if ((int) (now - sw12_probe_ms) >= 50)
+            {
+                sw12_probe_ms = now;
+                r5_sw12_probe_poll();
+            }
+        }
+#endif
 
         while (is_mvr_buffer_almost_full())
         {

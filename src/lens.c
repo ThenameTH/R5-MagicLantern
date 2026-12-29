@@ -2641,6 +2641,91 @@ lens_init( void* unused )
 
 INIT_FUNC( "lens", lens_init );
 
+#ifdef CONFIG_R5_SW12_PROBE
+/* Read-only R5 CameraConductor probe. It only checks whether the R5
+ * switch path and its ids are consistent and reports switch/CC state
+ * changes during a manual shutter press. No Canon callback is called. */
+static int r5_sw12_probe_ram_ok(uint32_t a)
+{
+    return a >= 0x1000 && a < 0x3FFFFC00 && !(a & 3);
+}
+
+static uint32_t r5_sw12_probe_cc(void)
+{
+    uint32_t cc = MEM(CC_SW_CC_PTR);
+    if (!r5_sw12_probe_ram_ok(cc))
+        return 0;
+    if (MEM(CC_SW_CC_PTR_POST) != cc || MEM(CC_SW_CC_PTR_WRAP) != cc)
+        return 0;
+    return cc;
+}
+
+void r5_sw12_probe_poll(void)
+{
+    static int init_done;
+    static int changes;
+    static uint32_t last_state, last_sw1, last_sw2, last_ev;
+    static uint32_t last_rel, last_relf, last_gate, last_q, last_self;
+
+    uint32_t cc = MEM(CC_SW_CC_PTR);
+
+    if (!init_done)
+    {
+        init_done = 1;
+        uint32_t mgr = MEM(CC_SW_MGR_PTR);
+        uint32_t tbl = r5_sw12_probe_ram_ok(mgr) ? MEM(mgr) : 0;
+        uint32_t cb0 = r5_sw12_probe_ram_ok(tbl) ? MEM(tbl) : 0;
+        uint32_t cb1 = r5_sw12_probe_ram_ok(tbl) ? MEM(tbl + 4) : 0;
+
+        r5diag_log("sw12: probe cc=%08x post=%08x wrap=%08x mgr=%08x tbl=%08x cb=%08x/%08x",
+                   cc, MEM(CC_SW_CC_PTR_POST), MEM(CC_SW_CC_PTR_WRAP),
+                   mgr, tbl, cb0, cb1);
+        if (r5_sw12_probe_ram_ok(cc))
+        {
+            r5diag_log("sw12: init gate=%08x q=%08x self=%08x ev=%08x st=%d sw=%d/%d rel=%d/%d",
+                       MEM(cc + CC_SW_GATE), MEM(CC_SW_HACK_QUEUE),
+                       MEM(CC_SELF_RELEASE_CB), MEM(cc + CC_EVENT_FLAG),
+                       MEM(cc + CC_STATE),
+                       *(volatile uint8_t *) (cc + CC_SW1_BYTE),
+                       *(volatile uint8_t *) (cc + CC_SW2_BYTE),
+                       MEM(cc + CC_RELSEQ_CC), MEM(CC_RELSEQ));
+        }
+        last_state = last_sw1 = last_sw2 = last_ev = 0xFFFFFFFFu;
+        last_rel = last_relf = last_gate = last_q = last_self = 0xFFFFFFFFu;
+    }
+
+    cc = r5_sw12_probe_cc();
+    if (!cc)
+        return;
+
+    uint32_t state = MEM(cc + CC_STATE);
+    uint32_t sw1 = *(volatile uint8_t *) (cc + CC_SW1_BYTE);
+    uint32_t sw2 = *(volatile uint8_t *) (cc + CC_SW2_BYTE);
+    uint32_t ev = MEM(cc + CC_EVENT_FLAG);
+    uint32_t rel = MEM(cc + CC_RELSEQ_CC);
+    uint32_t relf = MEM(CC_RELSEQ);
+    uint32_t gate = MEM(cc + CC_SW_GATE);
+    uint32_t q = MEM(CC_SW_HACK_QUEUE);
+    uint32_t self = MEM(CC_SELF_RELEASE_CB);
+
+    if (state == last_state && sw1 == last_sw1 && sw2 == last_sw2 &&
+        ev == last_ev && rel == last_rel && relf == last_relf &&
+        gate == last_gate && q == last_q && self == last_self)
+        return;
+
+    last_state = state; last_sw1 = sw1; last_sw2 = sw2; last_ev = ev;
+    last_rel = rel; last_relf = relf; last_gate = gate; last_q = q; last_self = self;
+
+    if (changes < 40)
+    {
+        changes++;
+        r5diag_log("sw12: %d st=%d sw=%d/%d ev=%08x rel=%d/%d gate=%d q=%08x self=%d",
+                   changes, (int) state, (int) sw1, (int) sw2,
+                   ev, (int) rel, (int) relf, (int) gate, q, (int) self);
+    }
+}
+#endif
+
 #ifdef CONFIG_SW12_VIA_CC
 /*
  * SW1() / SW2() without a property write: call the CameraConductor ("cc")

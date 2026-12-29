@@ -344,14 +344,18 @@ extern int lv_display_is_evf(void);     /* faceyuv.c: the EVF alone is on */
 
 /* CONFIG_SW12_VIA_CC: Canon's shutter switch path, read only by ML.
  * "cc" is Canon's CameraConductor object; CC_SW1_CBR / CC_SW2_CBR (stubs.S)
- * write its switch bytes and post its switch events. From andrewpoison's
- * port (227138ec7, r6_interval.h), rechecked in the 1.9.0 ROM. */
-#define CC_SW_CC_PTR        0x10AB8 // cc as the two callbacks read it, without a NULL check
-#define CC_SW_CC_PTR_POST   0x68C4  // cc as their event post reads it ([0x68C0+4], 0xE0287C2E)
-#define CC_SW_CC_PTR_WRAP   0x108D4 // cc as the switch wrapper reads it ([0x108D0+4], 0xE06D30AE)
-#define CC_SW_MGR_PTR       0x1E444 // MPU switch manager ([0x1E440+4]); [mgr] = callbacks, SW1 at +0, SW2 at +4
-#define CC_SW_HACK_QUEUE    0x1E43C // != 0: Canon diverts switch events into a queue (0xE0376E1E)
-#define CC_SELF_RELEASE_CB  0x108A8 // != 0: Canon's own self-release macro is running ([0x108A0+8], 0xE031DCF8)
+ * write its switch bytes and post its switch events. R5 2.2.1 has the
+ * same object layout as R6.190 but different global addresses:
+ * callbacks read cc from 0x128C8, the event post from 0x69BC, the switch
+ * wrapper from 0x126E8. The manager, queue and self-release flags are
+ * at 0x20344, 0x2033C and 0x126BC. CONFIG_SW12_VIA_CC stays disabled
+ * until the read-only R5 probe has been checked on camera. */
+#define CC_SW_CC_PTR        0x128C8 // cc as the two callbacks read it
+#define CC_SW_CC_PTR_POST   0x69BC  // cc as their event post reads it ([0x69B8+4])
+#define CC_SW_CC_PTR_WRAP   0x126E8 // cc as the switch wrapper reads it ([0x126E4+4])
+#define CC_SW_MGR_PTR       0x20344 // MPU switch manager; [mgr] = callbacks, SW1 at +0, SW2 at +4
+#define CC_SW_HACK_QUEUE    0x2033C // != 0: Canon diverts switch events into a queue
+#define CC_SELF_RELEASE_CB  0x126BC // != 0: Canon's own self-release macro is running
 #define CC_EVENT_FLAG       0x008   // [cc+]: event flag of the post; 0 or odd = Canon asserts
 #define CC_SW_EVENTS_PEND   0x018   // [cc+]: class-2 events pending (the post ORs them in)
 #define CC_SW_EVENTS_WORK   0x050   // [cc+]: class-2 events being handled
@@ -360,11 +364,11 @@ extern int lv_display_is_evf(void);     /* faceyuv.c: the EVF alone is on */
 #define CC_SW2_BYTE         0x0E0   // [cc+]: SW2 held; the SW2 callback stores its status here
 #define CC_SW_GATE          0x2E0   // [cc+]: != 0: the switch wrapper drops switch events
 // How far a release is (sw12_hold_sw2() in src/lens.c): CC state, set by
-// CC_ChangeCurrentCCState 0xE07020D8, and the release sequence flag, set to 1
-// by ActReleaseSequenceStart (0xE031DD14 / 0xE031DD18), cleared by ActRelSeqComp
+// CC_ChangeCurrentCCState 0xE071B414, and the release sequence flag, set by
+// ActReleaseSequenceStart (0xE032A32E), cleared by ActRelSeqComp
 #define CC_STATE            0x294   // [cc+]
 #define CC_RELSEQ_CC        0xB54   // [cc+]: release sequence running
-#define CC_RELSEQ           0x108AC // [0x108A0+0xC]: the same flag, ActRelSeq's copy
+#define CC_RELSEQ           0x126C0 // [0x126B4+0xC]: the same flag, ActRelSeq's copy
 // CC states in andrewpoison's camera traces: 1 / 3 idle, 2 SW1 taken,
 // 4 release accepted (SW2 off here = RELEASE_STOP), 5 SHOOT_START,
 // 6 EXPOSURE_END, 12 bulb

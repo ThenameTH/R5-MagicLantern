@@ -48,6 +48,10 @@
 #define CONFIG_FACEYUV_LV
 #define CONFIG_FACEYUV_R5_LCD_PHOTO
 
+/* Read-only CameraConductor/shutter-path probe for the R5. Keep
+ * CONFIG_SW12_VIA_CC off until its camera log has been checked. */
+#define CONFIG_R5_SW12_PROBE
+
 /* R5-specific opt-in property-write policy (src/property.c). Keep
  * CONFIG_PROP_REQUEST_CHANGE off: every request must also be listed in
  * prop_write_allow[] and pass the exact length/value check for R5. */
