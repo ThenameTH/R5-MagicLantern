@@ -5610,6 +5610,25 @@ shoot_task( void* unused )
                 }
                 diag_gate_last = gate;
             }
+            /* Read-only: LensIf "open" flag (0x11DE4) and CamifCom busy
+             * (0x100C), logged on change so half-press / AF / idle states
+             * can be compared without writing anything. */
+            static uint32_t diag_if_last = 0xFFFFFFFFu;
+            static int diag_if_changes;
+            uint32_t open = *(volatile uint32_t *)(uintptr_t) 0x11DE4;
+            uint32_t cam = *(volatile uint32_t *)(uintptr_t) 0x100C;
+            uint32_t ifsig = (open ? 1u : 0u) | (cam ? 2u : 0u);
+            if (ifsig != diag_if_last)
+            {
+                if (diag_if_changes < 160)
+                {
+                    diag_if_changes++;
+                    r5diag_log("lensif: open=%08x cam=%08x half=%d lv=%d menu=%d",
+                               open, cam, get_halfshutter_pressed(), lv,
+                               gui_menu_shown());
+                }
+                diag_if_last = ifsig;
+            }
         }
 #endif
 

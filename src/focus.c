@@ -1313,6 +1313,20 @@ static uint32_t r5_focus_secC(void)
 
 extern volatile uint8_t r5_lens_dyn_st2;
 
+/* R5 lens interface send guards, read-only:
+ * 0x11DE4 = LensIf "open" (SendToArima allowed for cmd 0x20/0x52 only when
+ *           nonzero; otherwise 0xE0555BDC logs NO OPEN and returns failure)
+ * 0x100C  = CamifCom busy flag (must be 0 for 0xE099FFB4 to send) */
+static uint32_t r5_lensif_open(void)
+{
+    return *(volatile uint32_t *)(uintptr_t) 0x11DE4;
+}
+
+static uint32_t r5_camif_flag(void)
+{
+    return *(volatile uint32_t *)(uintptr_t) 0x100C;
+}
+
 /* Read-only factors used by the DAF pulse conversion (see
  * r5-port/research/focus-drive-postgate-r5.md). Logging them tells whether
  * the conversion could produce a zero pulse count. Nothing is written. */
@@ -1325,7 +1339,7 @@ static void r5_focus_log_factors(const char * when)
         xe = *(volatile uint32_t *)(uintptr_t)(0x134C84 + 0x3C + 0xEC * m8);
         aa = *(volatile uint16_t *)(uintptr_t)(0x134C84 + 0x88 + 0xEC * m8);
     }
-    r5diag_log("focus: factors %s m8=%02x xe=%08x aa=%08x f44=%08x f48=%08x f4c=%08x b6a=%02x/%04x ba4=%02x c10=%02x bf4=%02x b88=%08x bfc=%08x lf358=%08x lf364=%08x",
+    r5diag_log("focus: factors %s m8=%02x xe=%08x aa=%08x f44=%08x f48=%08x f4c=%08x b6a=%02x/%04x ba4=%02x c10=%02x bf4=%02x b88=%08x bfc=%08x lf358=%08x lf364=%08x open=%08x cam=%08x",
                when,
                m8, xe, aa,
                *(volatile uint32_t *)(uintptr_t) 0x12244,
@@ -1339,7 +1353,8 @@ static void r5_focus_log_factors(const char * when)
                *(volatile uint32_t *)(uintptr_t) 0x134BE8,
                *(volatile uint32_t *)(uintptr_t) 0x134C5C,
                *(volatile uint32_t *)(uintptr_t) 0x1F358,
-               *(volatile uint32_t *)(uintptr_t) 0x1F364);
+               *(volatile uint32_t *)(uintptr_t) 0x1F364,
+               r5_lensif_open(), r5_camif_flag());
 }
 
 /* Read-only recomputation of the handler's final-clamp minimum X
@@ -1372,6 +1387,28 @@ static int r5_focus_wait_st2_idle(int timeout_ms)
     {
         if (!r5_lens_dyn_st2) return 1;
         msleep(20);
+    }
+    return 0;
+}
+
+/* Wait for the lens send interface to be able to accept cmd 0x20/0x52:
+ * open != 0 and CamifCom busy == 0. Logs every change; read-only. */
+static int r5_focus_wait_iface(int timeout_ms)
+{
+    int t0 = get_ms_clock();
+    uint32_t lo = 0xFFFFFFFFu, lc = 0xFFFFFFFFu;
+    while (get_ms_clock() - t0 < timeout_ms)
+    {
+        uint32_t o = r5_lensif_open();
+        uint32_t c = r5_camif_flag();
+        if (o != lo || c != lc)
+        {
+            r5diag_log("focus: iface open=%08x cam=%08x half=%d lv=%d menu=%d",
+                       o, c, get_halfshutter_pressed(), lv, gui_menu_shown());
+            lo = o; lc = c;
+        }
+        if (o && !c) return 1;
+        msleep(50);
     }
     return 0;
 }
@@ -1476,6 +1513,13 @@ static void r5_focus_step_test_work()
             NotifyBox(4000, "Focus test: focus gate closed");
         goto done;
     }
+    if (!r5_focus_wait_iface(2000))
+    {
+        r5diag_log("focus: iface not ready open=%08x cam=%08x",
+                   r5_lensif_open(), r5_camif_flag());
+        NotifyBox(4000, "Focus test: lens send not open");
+        goto done;
+    }
 
     /* After the gate, a single value 1 request can produce only a very small
      * pulse count (possibly 0 depending on the lens/AF conversion), so one
@@ -1520,14 +1564,21 @@ static void r5_focus_step_test_work()
                            cmdv, s, r5_lens_dyn_st2);
                 break;
             }
+            if (!r5_lensif_open() || r5_camif_flag())
+            {
+                r5diag_log("focus: iface closed before cmd=%x step=%d open=%08x cam=%08x",
+                           cmdv, s, r5_lensif_open(), r5_camif_flag());
+                break;
+            }
             int base = lens_info.focus_pos;
             int32_t cmd = cmdv;
             if (cmdv == 1)
                 NotifyBox(450, "Focus test: near step %d/%d", s, R5F_STEPS);
             else
                 NotifyBox(450, "Focus test: far step %d/%d", s, R5F_STEPS);
-            r5diag_log("focus: send cmd=%x step=%d gate=%d st2=%d pos=%d",
-                       cmdv, s, (int) r5_focus_gate_main(), r5_lens_dyn_st2, base);
+            r5diag_log("focus: send cmd=%x step=%d gate=%d st2=%d pos=%d open=%08x cam=%08x",
+                       cmdv, s, (int) r5_focus_gate_main(), r5_lens_dyn_st2, base,
+                       r5_lensif_open(), r5_camif_flag());
             prop_request_change(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4);
             int newpos = base;
             int moved = r5_focus_wait_move(base, &newpos, 700);
@@ -1577,14 +1628,21 @@ static void r5_focus_step_test_work()
                            cmds2[i], (int) r5_focus_gate_main(), r5_lens_dyn_st2);
                 break;
             }
+            if (!r5_lensif_open() || r5_camif_flag())
+            {
+                r5diag_log("focus: iface closed before amt2 cmd=%x open=%08x cam=%08x",
+                           cmds2[i], r5_lensif_open(), r5_camif_flag());
+                break;
+            }
             int base = lens_info.focus_pos;
             int32_t cmd = cmds2[i];
             if (cmd == 2)
                 NotifyBox(450, "Focus test: near x2");
             else
                 NotifyBox(450, "Focus test: far x2");
-            r5diag_log("focus: send amt2 cmd=%x gate=%d st2=%d pos=%d",
-                       cmd, (int) r5_focus_gate_main(), r5_lens_dyn_st2, base);
+            r5diag_log("focus: send amt2 cmd=%x gate=%d st2=%d pos=%d open=%08x cam=%08x",
+                       cmd, (int) r5_focus_gate_main(), r5_lens_dyn_st2, base,
+                       r5_lensif_open(), r5_camif_flag());
             prop_request_change(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4);
             int newpos = base;
             if (r5_focus_wait_move(base, &newpos, 1500))
@@ -1635,6 +1693,12 @@ static void r5_focus_step_test_work()
         {
             r5diag_log("focus: st2 not idle reverse r=%d st2=%d",
                        r, r5_lens_dyn_st2);
+            break;
+        }
+        if (!r5_lensif_open() || r5_camif_flag())
+        {
+            r5diag_log("focus: iface closed before reverse r=%d open=%08x cam=%08x",
+                       r, r5_lensif_open(), r5_camif_flag());
             break;
         }
         int base = lens_info.focus_pos;
