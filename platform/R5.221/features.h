@@ -52,6 +52,12 @@
  * CONFIG_SW12_VIA_CC off until its camera log has been checked. */
 #define CONFIG_R5_SW12_PROBE
 
+/* Next-stage A candidate: R5 shutter trigger and Intervalometer.
+ * This is kept off the card until the 7f3446d read-only probe log has
+ * confirmed the CameraConductor path. */
+#define CONFIG_SW12_VIA_CC
+#define FEATURE_INTERVALOMETER
+
 /* R5-specific opt-in property-write policy (src/property.c). Keep
  * CONFIG_PROP_REQUEST_CHANGE off: every request must also be listed in
  * prop_write_allow[] and pass the exact length/value check for R5. */

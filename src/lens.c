@@ -2801,6 +2801,14 @@ static int sw12_bytes_ok(uint32_t cc)
 
 static void sw12_call(uint32_t sw, int on)
 {
+#ifdef CONFIG_R5_SW12_PROBE
+    static int diag_calls;
+    if (on && diag_calls < 8)
+    {
+        diag_calls++;
+        r5diag_log("sw12: call %s on", sw == SW12_SW1 ? "SW1" : "SW2");
+    }
+#endif
     if (sw == SW12_SW1) CC_SW1_CBR(on);
     else CC_SW2_CBR(on);
 
@@ -2810,6 +2818,10 @@ static void sw12_call(uint32_t sw, int on)
 
 static void sw12_set(uint32_t sw, int on)
 {
+#ifdef CONFIG_R5_SW12_PROBE
+    static int diag_no_cc;
+    static int diag_busy;
+#endif
     if (!sw12_sem)
         return;
 
@@ -2819,6 +2831,13 @@ static void sw12_set(uint32_t sw, int on)
     if (!cc)
     {
         /* not now; ML keeps what it holds, a later OFF tries again */
+#ifdef CONFIG_R5_SW12_PROBE
+        if (diag_no_cc < 4)
+        {
+            diag_no_cc++;
+            r5diag_log("sw12: blocked no cc sw=%d on=%d", (int) sw, on);
+        }
+#endif
     }
     else if (on && sw == SW12_SW1)
     {
@@ -2827,6 +2846,19 @@ static void sw12_set(uint32_t sw, int on)
             || ((MEM(cc + CC_SW_EVENTS_PEND) | MEM(cc + CC_SW_EVENTS_WORK)) & CC_SW_EVENT_MASK)
             || MEM(CC_SELF_RELEASE_CB);
         if (!busy) sw12_call(SW12_SW1, 1);
+#ifdef CONFIG_R5_SW12_PROBE
+        else if (diag_busy < 4)
+        {
+            diag_busy++;
+            r5diag_log("sw12: busy held=%d sw=%d/%d ev=%08x rel=%d/%d self=%08x",
+                       sw12_held,
+                       *(volatile uint8_t *) (cc + CC_SW1_BYTE),
+                       *(volatile uint8_t *) (cc + CC_SW2_BYTE),
+                       MEM(cc + CC_EVENT_FLAG),
+                       MEM(cc + CC_RELSEQ_CC), MEM(CC_RELSEQ),
+                       MEM(CC_SELF_RELEASE_CB));
+        }
+#endif
     }
     else if (on)
     {
@@ -2914,6 +2946,14 @@ static void sw12_hold_sw2(int seq_before, int timeout_ms)
  * his port: SW1 on, 100 ms, SW2 on, SW2 off, SW1 off back to back. */
 void sw12_take_picture()
 {
+#ifdef CONFIG_R5_SW12_PROBE
+    static int diag_take;
+    if (diag_take < 4)
+    {
+        diag_take++;
+        r5diag_log("sw12: take_picture %d", diag_take);
+    }
+#endif
     SW1(1, 100);
 
     uint32_t cc = sw12_cc(0);
