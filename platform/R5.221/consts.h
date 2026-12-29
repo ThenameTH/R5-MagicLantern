@@ -279,11 +279,12 @@ extern int lv_display_is_evf(void);     /* faceyuv.c: the EVF alone is on */
 #define CANON_FOCUS_SCALE_DIALOG_Y ((int) MEM(MEM(0x21134) + 0x2C))
 
 /* Beeps (CONFIG_BEEP_SE, src/beep.c). "Speaker Volume" 1..5 scales the
- * samples. SE_BEEP_OBJ: pointer to Canon's sound-effect object, set by
- * SE_Initialize 0xE085DFB4; +0x48 PCM channel state, 3 = idle
- * (SE_PlayPWMWait 0xE085E380 polls it). */
+ * samples. SE_BEEP_OBJ is the R5 2.2.1 ABeep singleton pointer slot: R5's
+ * SE_PlayPWMWait (0xE08B1CAC) loads literal 0x10230 and polls
+ * [[0x10230] + 0x48] == 3.  (R6 uses 0xE628; that value is not valid here.)
+ * The same slot and +0x48 phase are documented by the r-mod R5 port. */
 #define ASIF_MAX_VOL 5
-#define SE_BEEP_OBJ  0xE628
+#define SE_BEEP_OBJ  0x10230
 
 // R5 2.2.1: LiveViewAEFixData initializes and reads the structure at
 // 0x1296C4 (literal 0xE093F174), and lvae_printfixdata 0xE07495D6 prints
