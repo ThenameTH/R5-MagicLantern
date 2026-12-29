@@ -312,6 +312,18 @@
 #define WB_CUSTOM 6
 #define WB_KELVIN 9
 
+/* R5 2.2.1 adds these white-balance modes (EDSDK WhiteBalance enum). */
+#define WB_PC1 0x0A
+#define WB_PC2 0x0B
+#define WB_PC3 0x0C
+#define WB_CUSTOM2 0x0F
+#define WB_CUSTOM3 0x10
+#define WB_CUSTOM4 0x12
+#define WB_CUSTOM5 0x13
+#define WB_PC4 0x14
+#define WB_PC5 0x15
+#define WB_AWB_WHITE 0x17
+
 #define PROP_WBS_GM 0x80000010 // signed 8-bit, len=4
 #define PROP_WBS_BA 0x80000011 // idem
 

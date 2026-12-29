@@ -1415,7 +1415,8 @@ mvr_create_logfile(
         lens_info.wb_mode == 4 ? " - Fluorescent" : 
         lens_info.wb_mode == 5 ? " - Flash" : 
         lens_info.wb_mode == 6 ? " - Custom" : 
-        lens_info.wb_mode == 8 ? " - Shade" : " - unknown",
+        lens_info.wb_mode == 8 ? " - Shade" :
+        lens_info.wb_mode == WB_AWB_WHITE ? " - AWB White" : " - unknown",
         lens_info.wbs_gm > 0 ? "Green" : "Magenta", ABS(lens_info.wbs_gm), 
         lens_info.wbs_ba > 0 ? "Amber" : "Blue", ABS(lens_info.wbs_ba)
         );
@@ -3893,20 +3894,32 @@ static LVINFO_UPDATE_FUNC(wb_update)
     {
         snprintf(buffer, sizeof(buffer), "%dK", lens_info.kelvin);
     }
+    else if (uniwb_is_active())
+    {
+        snprintf(buffer, sizeof(buffer), "UniWB");
+    }
     else
     {
-        snprintf(buffer, sizeof(buffer), "%s",
-            (uniwb_is_active()      ? "UniWB"  :
-            (lens_info.wb_mode == 0 ? "AutoWB" : 
-            (lens_info.wb_mode == 1 ? "Sunny"  :
-            (lens_info.wb_mode == 2 ? "Cloudy" : 
-            (lens_info.wb_mode == 3 ? "Tungst." : 
-            (lens_info.wb_mode == 4 ? "Fluor."  : 
-            (lens_info.wb_mode == 5 ? "Flash"   : 
-            (lens_info.wb_mode == 6 ? "Custom"  : 
-            (lens_info.wb_mode == 8 ? "Shade"   :
-             "unk")))))))))
-        );
+        const char * name =
+            lens_info.wb_mode == 0 ? "AutoWB" :
+            lens_info.wb_mode == 1 ? "Sunny"  :
+            lens_info.wb_mode == 2 ? "Cloudy" :
+            lens_info.wb_mode == 3 ? "Tungst." :
+            lens_info.wb_mode == 4 ? "Fluor."  :
+            lens_info.wb_mode == 5 ? "Flash"   :
+            lens_info.wb_mode == 6 ? "Custom"  :
+            lens_info.wb_mode == 8 ? "Shade"   :
+            lens_info.wb_mode == WB_PC1 ? "PC1" :
+            lens_info.wb_mode == WB_PC2 ? "PC2" :
+            lens_info.wb_mode == WB_PC3 ? "PC3" :
+            lens_info.wb_mode == WB_CUSTOM2 ? "Cust2" :
+            lens_info.wb_mode == WB_CUSTOM3 ? "Cust3" :
+            lens_info.wb_mode == WB_CUSTOM4 ? "Cust4" :
+            lens_info.wb_mode == WB_CUSTOM5 ? "Cust5" :
+            lens_info.wb_mode == WB_PC4 ? "PC4" :
+            lens_info.wb_mode == WB_PC5 ? "PC5" :
+            lens_info.wb_mode == WB_AWB_WHITE ? "AWBW" : "unk";
+        snprintf(buffer, sizeof(buffer), "%s", name);
     }
     
     int gm = lens_info.wbs_gm;
