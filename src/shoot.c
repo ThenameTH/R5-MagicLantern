@@ -5589,6 +5589,30 @@ shoot_task( void* unused )
         /* when we received a message, redraw immediately */
         if (k%5 == 0 || !err) misc_shooting_info();
 
+#if defined(CONFIG_R5_221) && defined(CONFIG_R5_FOCUS_STEP_TEST)
+        {
+            /* Read-only observation of the R5 DAF VdStable gate and the
+             * secondary FocusDrivePermit state, logged on every change
+             * (including idle, half-press and AF). Never written. */
+            static uint32_t diag_gate_last = 0xFFFFFFFFu;
+            static int diag_gate_changes;
+            uint32_t gate = *(volatile uint32_t *)(uintptr_t) 0x120BC;
+            if (gate != diag_gate_last)
+            {
+                if (diag_gate_changes < 60)
+                {
+                    diag_gate_changes++;
+                    r5diag_log("gate: main=%d half=%d lv=%d menu=%d sec=%08x secC=%08x",
+                               (int) gate, get_halfshutter_pressed(), lv,
+                               gui_menu_shown(),
+                               *(volatile uint32_t *)(uintptr_t) 0x1F358,
+                               *(volatile uint32_t *)(uintptr_t) 0x1F364);
+                }
+                diag_gate_last = gate;
+            }
+        }
+#endif
+
 #if defined(CONFIG_MODULES)
         module_exec_cbr(CBR_SHOOT_TASK);
 #endif

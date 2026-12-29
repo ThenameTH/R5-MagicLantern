@@ -1290,6 +1290,63 @@ static int r5_focus_wait_move(int old_pos, int * new_pos, int timeout_ms)
     return 0;
 }
 
+/* R5: the DAF message 0x41 handler (which consumes PROP_LV_LENS_DRIVE_REMOTE
+ * 0x80050013) returns immediately unless this RAM gate is 1
+ * (0xE0718838 reads 0x11FF0 + 0x80 + 0x4C = 0x120BC). It is set by DAF
+ * message 0x18 (VdStable) and cleared by message 0x17 (VdUnstable).
+ * Reading it is read-only; never write it or call the setter. See
+ * r5-port/research/focus-drive-gating-r5.md. */
+static uint32_t r5_focus_gate_main(void)
+{
+    return *(volatile uint32_t *)(uintptr_t) 0x120BC;
+}
+
+static uint32_t r5_focus_sec0(void)
+{
+    return *(volatile uint32_t *)(uintptr_t) 0x1F358;
+}
+
+static uint32_t r5_focus_secC(void)
+{
+    return *(volatile uint32_t *)(uintptr_t) 0x1F364;
+}
+
+static int r5_focus_gate_wait(int timeout_ms)
+{
+    int t0 = get_ms_clock();
+    int last = -1;
+    r5diag_log("focus: gate idle main=%d sec=%08x secC=%08x",
+               (int) r5_focus_gate_main(), r5_focus_sec0(), r5_focus_secC());
+    while (get_ms_clock() - t0 < timeout_ms)
+    {
+        if (!lv || is_movie_mode() || RECORDING || is_manual_focus() ||
+            is_continuous_af() || gui_menu_shown())
+        {
+            r5diag_log("focus: gate abort lv=%d movie=%d rec=%d menu=%d",
+                       lv, is_movie_mode(), RECORDING, gui_menu_shown());
+            return -1;
+        }
+        int m = (int) r5_focus_gate_main();
+        if (m != last)
+        {
+            r5diag_log("focus: gate main=%d sec=%08x secC=%08x",
+                       m, r5_focus_sec0(), r5_focus_secC());
+            last = m;
+        }
+        if (m)
+        {
+            msleep(100);
+            if (r5_focus_gate_main())
+                return 1;
+            last = 0;
+        }
+        msleep(50);
+    }
+    r5diag_log("focus: gate closed after %d ms main=%d",
+               timeout_ms, (int) r5_focus_gate_main());
+    return 0;
+}
+
 static void r5_focus_step_test_work()
 {
     if (r5_focus_step_running)
@@ -1343,6 +1400,18 @@ static void r5_focus_step_test_work()
     r5diag_log("focus: test start pos=%d dist=%d status=%d",
                start, lens_info.focus_dist, lv_focus_status);
 
+    /* The DAF handler ignores the drive request while the VdStable gate at
+     * 0x120BC is 0. LiveView restarts after the ML menu closes; wait until
+     * the gate reports ready before sending anything. If it does not open,
+     * do not send a request at all. */
+    int gate = r5_focus_gate_wait(5000);
+    if (gate <= 0)
+    {
+        if (gate == 0)
+            NotifyBox(4000, "Focus test: focus gate closed");
+        goto done;
+    }
+
     /* The R5 near/far direction of the two command values has not been
      * proven on hardware yet (focus-drive-r5.md asks to label it with this
      * test). Try value 1 first; if the lens does not move at all (for
@@ -1350,6 +1419,7 @@ static void r5_focus_step_test_work()
      * opposite unit value 0x8001. Only one 4-byte request is in flight at
      * a time, and no value is repeated without a completed/settled step. */
     int32_t cmd = 1;
+    r5diag_log("focus: send cmd=1 gate=%d", (int) r5_focus_gate_main());
     int ack = prop_request_change_wait(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4, 1000);
     int pos_after_first = start;
     int moved = r5_focus_wait_move(start, &pos_after_first, 2500);
@@ -1359,6 +1429,7 @@ static void r5_focus_step_test_work()
     if (!moved)
     {
         cmd = 0x8001;
+        r5diag_log("focus: send cmd=0x8001 gate=%d", (int) r5_focus_gate_main());
         ack = prop_request_change_wait(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4, 1000);
         pos_after_first = start;
         moved = r5_focus_wait_move(start, &pos_after_first, 2500);
@@ -1381,6 +1452,7 @@ static void r5_focus_step_test_work()
                first_cmd, start, pos_after_first, lv_focus_status);
 
     cmd = (first_cmd == 1) ? 0x8001 : 1;
+    r5diag_log("focus: send reverse cmd=%x gate=%d", cmd, (int) r5_focus_gate_main());
     ack = prop_request_change_wait(PROP_LV_LENS_DRIVE_REMOTE, &cmd, 4, 1000);
     int pos_end = pos_after_first;
     moved = r5_focus_wait_move(pos_after_first, &pos_end, 2500);
