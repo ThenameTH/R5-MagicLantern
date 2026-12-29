@@ -58,9 +58,9 @@ const uint32_t prop_write_allow[] =
     // remain blocked. See src/property.c.
     PROP_SHUTTER,
 
-    // R5 focus probe (src/focus.c): PROP_LV_LENS_DRIVE_REMOTE, 4 bytes.
-    // Current stage allows 1, 2, 0x8001, 0x8002 only (see src/property.c);
-    // 0, 3/0x8003, absolute positions and other values remain blocked.
+    // R5 focus (src/focus.c, R5 lens_focus): PROP_LV_LENS_DRIVE_REMOTE,
+    // 4 bytes. Values 1..3 (near) and 0x8001..0x8003 (far); 0, absolute
+    // positions and other values remain blocked in src/property.c.
     PROP_LV_LENS_DRIVE_REMOTE,
 };
 

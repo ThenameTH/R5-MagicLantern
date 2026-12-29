@@ -45,6 +45,12 @@
 #include "powersave.h"
 #include "r5diag.h"
 
+#if defined(CONFIG_DIGIC_8X)
+extern volatile uint8_t r5_lens_dyn_st2;
+extern volatile uint16_t r5_lens_dyn_near;
+extern volatile uint16_t r5_lens_dyn_far;
+#endif
+
 
 /* Limited runtime diagnostics for the R5 LiveView info bar. They show
  * the raw Canon property length/value, plus the mode ML currently
@@ -871,6 +877,115 @@ lens_focus(
     stepsize = COERCE(stepsize, -3, 3);
     int focus_cmd = stepsize;
     if (stepsize < 0) focus_cmd = 0x8000 - stepsize;
+
+#if defined(CONFIG_R5_221)
+    /* R5: no PROP_LV_FOCUS_DONE. Each request produces a bounded pulse
+     * step; small steps accumulate and only near/far/focus_dist change
+     * (focusPos often stays on the same coarse index). Send all num_steps
+     * requests one at a time while the lens st2 is idle, then verify that
+     * the focus range changed and let it settle. */
+    {
+        int old_pos = lens_info.focus_pos;
+        int old_dist = (int) lens_info.focus_dist;
+        uint16_t old_near = r5_lens_dyn_near;
+        uint16_t old_far = r5_lens_dyn_far;
+        int sent = 0;
+        int ready_fail = 0;
+
+        for (int i = 0; i < num_steps; i++)
+        {
+            if (!(lv && !mirror_down && lens_info.job_state == 0))
+                break;
+
+            int tw = get_ms_clock();
+            while (get_ms_clock() - tw < 1500)
+            {
+                if (!lv) break;
+                if (*(volatile uint32_t *)(uintptr_t) 0x120BC &&
+                    *(volatile uint32_t *)(uintptr_t) 0x11DE4 &&
+                    !*(volatile uint32_t *)(uintptr_t) 0x100C)
+                    break;
+                msleep(20);
+            }
+            if (!(*(volatile uint32_t *)(uintptr_t) 0x120BC &&
+                  *(volatile uint32_t *)(uintptr_t) 0x11DE4 &&
+                  !*(volatile uint32_t *)(uintptr_t) 0x100C))
+            {
+                ready_fail = 1;
+                break;
+            }
+
+            info_led_on();
+            prop_request_change(PROP_LV_LENS_DRIVE_REMOTE, &focus_cmd, 4);
+            sent++;
+            int ts = get_ms_clock();
+            while (get_ms_clock() - ts < 1000 && r5_lens_dyn_st2)
+                msleep(20);
+            msleep(300);
+            if (!lv || is_manual_focus() || is_continuous_af())
+                break;
+        }
+
+        int moved = 0;
+        int tm = get_ms_clock();
+        while (get_ms_clock() - tm < 1500)
+        {
+            if (lens_info.focus_pos != old_pos ||
+                (int) lens_info.focus_dist != old_dist ||
+                r5_lens_dyn_near != old_near ||
+                r5_lens_dyn_far != old_far)
+            {
+                moved = 1;
+                break;
+            }
+            msleep(50);
+        }
+
+        if (!moved)
+        {
+            r5diag_log("focus: seq nomove cmd=%x requested=%d sent=%d ready_fail=%d pos=%d dist=%d near=%d far=%d",
+                       focus_cmd, num_steps, sent, ready_fail, lens_info.focus_pos,
+                       lens_info.focus_dist, r5_lens_dyn_near, r5_lens_dyn_far);
+            lv_focus_error = 1;
+        }
+        else
+        {
+            int t0 = get_ms_clock();
+            int last = t0;
+            int lp = lens_info.focus_pos, ld = (int) lens_info.focus_dist;
+            uint16_t ln = r5_lens_dyn_near, lf = r5_lens_dyn_far;
+            while (get_ms_clock() - t0 < 2000)
+            {
+                msleep(50);
+                if (!lv) break;
+                if (lp != lens_info.focus_pos || ld != (int) lens_info.focus_dist ||
+                    ln != r5_lens_dyn_near || lf != r5_lens_dyn_far)
+                {
+                    lp = lens_info.focus_pos;
+                    ld = (int) lens_info.focus_dist;
+                    ln = r5_lens_dyn_near;
+                    lf = r5_lens_dyn_far;
+                    last = get_ms_clock();
+                }
+                else if (get_ms_clock() - last >= 300)
+                {
+                    break;
+                }
+            }
+            r5diag_log("focus: seq moved cmd=%x requested=%d sent=%d fromPos=%d toPos=%d fromDist=%d toDist=%d near=%d far=%d",
+                       focus_cmd, num_steps, sent, old_pos, lens_info.focus_pos,
+                       old_dist, (int) lens_info.focus_dist,
+                       r5_lens_dyn_near, r5_lens_dyn_far);
+        }
+
+        if (extra_delay)
+            msleep(extra_delay);
+        info_led_off();
+        idle_wakeup_reset_counters(-10);
+        lens_display_set_dirty();
+        return lv_focus_error ? 0 : 1;
+    }
+#endif
     
     for (int i = 0; i < num_steps; i++)
     {

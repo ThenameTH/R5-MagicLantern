@@ -22,6 +22,8 @@
 #ifdef CONFIG_R5_221
 #include "propvalues.h"
 #include "r5diag.h"
+extern volatile uint16_t r5_lens_dyn_near;
+extern volatile uint16_t r5_lens_dyn_far;
 #endif
 
 #ifdef FEATURE_LCD_SENSOR_SHORTCUTS
@@ -448,6 +450,11 @@ focus_stack(
 
     NotifyBox(1000, "Focus stack: %dx%d", count, ABS(num_steps) );
     msleep(1000);
+#if defined(CONFIG_R5_221)
+    r5diag_log("stack: start count=%d steps=%d skip=%d pre=%d pos=%d dist=%d near=%d far=%d",
+               count, num_steps, skip_frame, pre_focus, lens_info.focus_pos,
+               lens_info.focus_dist, r5_lens_dyn_near, r5_lens_dyn_far);
+#endif
     
     int prev_drive_mode = set_drive_single();
     
@@ -517,6 +524,11 @@ focus_stack(
         LensFocus(-focus_moved_total); 
         NotifyBoxHide();
     }
+#if defined(CONFIG_R5_221)
+    r5diag_log("stack: end index=%d moved=%d pos=%d dist=%d near=%d far=%d",
+               i, focus_moved_total, lens_info.focus_pos, lens_info.focus_dist,
+               r5_lens_dyn_near, r5_lens_dyn_far);
+#endif
     
     if (i >= count-1)
     {

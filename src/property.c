@@ -430,13 +430,15 @@ static int r5_prop_write_allowed(unsigned property, const void * addr, size_t le
                               && *(const int16_t *) addr <= 9984;
         case PROP_LV_LENS_DRIVE_REMOTE:
             /* R5 focus drive: bounded relative steps, always 4 bytes.
-             * Probe stage allows amount 1 (1/0x8001) and amount 2
-             * (2/0x8002); amount 3 is not enabled yet. 0 (stop/unused)
-             * and absolute positions stay blocked. */
+             * Near 1..3, far 0x8001..0x8003; 0 (stop/unused) and absolute
+             * positions stay blocked. Amount 1 and 2 plus their far
+             * counterparts were hardware-validated via the probe; amount 3
+             * uses the same Canon mapping. */
         {
             uint32_t v = *(const uint32_t *) addr;
             return len == 4 &&
-                   (v == 1 || v == 2 || v == 0x8001 || v == 0x8002);
+                   ((v >= 1 && v <= 3) ||
+                    (v >= 0x8001 && v <= 0x8003));
         }
         default:
             return 0;

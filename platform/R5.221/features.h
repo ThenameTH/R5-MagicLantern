@@ -61,10 +61,16 @@
  * B-mode entry is still under study. */
 #define FEATURE_BULB_TIMER
 
-/* Safe single-step focus probe: sends exactly one near (1) and one far
- * (0x8001) 4-byte command, using focusPos change/stability for completion.
- * FEATURE_FOCUS_STACKING must stay off until this probe succeeds. */
+/* Safe single-step focus probe: sends near/far 4-byte commands, using
+ * focusDist/near/far (and focusPos) change/stability for completion.
+ * The probe validated that the R5 focus drive works and that near/far are
+ * the real feedback (focusPos stays coarse). */
 #define CONFIG_R5_FOCUS_STEP_TEST
+
+/* Focus stacking via the R5 range-feedback path in lens_focus() (near/far/
+ * focus_dist; no PROP_LV_FOCUS_DONE on R5). Drive writes are not whitelisted,
+ * so single-shot drive must be set on the camera. */
+#define FEATURE_FOCUS_STACKING
 
 /* Read-only R5 FaceYuv RAM probe. CONFIG_FACEYUV_LV is now enabled for
  * LCD photo mode only; EVF, movie, HDMI and display-dependent geometry
