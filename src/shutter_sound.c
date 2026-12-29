@@ -123,12 +123,16 @@ static int load_shutter_wav(void)
         if (fmt_ok && pcm_off && pcm_len > 0 && !(pcm_len & 1) &&
             pcm_len <= (int)SHUTTER_SOUND_MAX_DATA)
         {
-            uint8_t *buf = (uint8_t *)fio_malloc((size_t)pcm_len);
+            /* The stock ABeep path expects a 32-byte aligned PCM buffer;
+             * zero-pad the tail so the length is also a multiple of 32. */
+            int padded = (pcm_len + 31) & ~31;
+            uint8_t *buf = (uint8_t *)fio_malloc((size_t)padded);
             if (buf)
             {
+                memset(buf, 0, (size_t)padded);
                 memcpy(buf, file + pcm_off, (size_t)pcm_len);
                 pcm = buf;
-                pcm_size = pcm_len;
+                pcm_size = padded;
                 ok = 1;
             }
         }
