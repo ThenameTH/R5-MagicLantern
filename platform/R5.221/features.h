@@ -42,6 +42,10 @@
 #define FEATURE_GLOBAL_DRAW
 #define FEATURE_CROPMARKS
 
+/* Read-only R5 FaceYuv RAM probe; CONFIG_FACEYUV_LV must stay off until
+ * the camera data and the display-dependent geometry are verified. */
+#define CONFIG_FACEYUV_PROBE
+
 /* R5-specific opt-in property-write policy (src/property.c). Keep
  * CONFIG_PROP_REQUEST_CHANGE off: every request must also be listed in
  * prop_write_allow[] and pass the exact length/value check for R5. */

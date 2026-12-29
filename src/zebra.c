@@ -46,6 +46,10 @@
 #include "falsecolor.h"
 #include "histogram.h"
 
+#ifdef CONFIG_FACEYUV_PROBE
+void r5_faceyuv_probe(void);
+#endif
+
 /* todo: move battery stuff in battery.c */
 #include "battery.h"
 
@@ -4375,6 +4379,17 @@ livev_hipriority_task( void* unused )
                 r5diag_log("lv: overlay active %d lv=%d disp=%d draw=%d crop=%d idx=%d marks=%d dirty=%d",
                            diag_overlay_activations, lv, lv_disp_mode, global_draw,
                            crop_enabled, crop_index, num_cropmarks, crop_dirty);
+            }
+        }
+#endif
+#ifdef CONFIG_FACEYUV_PROBE
+        {
+            static int fy_probe_ms;
+            int now = get_ms_clock();
+            if ((int) (now - fy_probe_ms) >= 1000)
+            {
+                fy_probe_ms = now;
+                r5_faceyuv_probe();
             }
         }
 #endif
