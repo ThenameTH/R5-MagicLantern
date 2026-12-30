@@ -6,6 +6,8 @@ Supersedes: `r5.221-feature-pack-20261230` (r1)
 Source commit: `5747d5d` (includes the CFexpress focus-stacking trigger fix `d93691f`)  
 Target: **Canon EOS R5 (original), firmware 2.2.1 only**
 
+> **Required: BootDisk must already be enabled in the camera.** Card markers (`EOS_DEVELOP` / `BOOTDISK`) and `AUTOEXEC.BIN` cannot bypass a disabled BootDisk. The boot-marker injector only repairs the SD card; it cannot enable BootDisk. See [BootDisk and the boot card](BOOTDISK.md).
+
 ## What changed in r2
 
 - **CFexpress focus-stacking fix.** With a CFexpress card inserted, pressing `Focus -> Focus Stacking -> Run focus stack` in r1 could report Err70 or freeze immediately, before any photo. The cause was `run_in_separate_task()` / `task_create()` hanging in that card configuration. r2 no longer creates a task for the stack trigger: the menu action queues a request, and the existing `shoot_task` loop starts the stack after the menu closes and 1 s has passed.
@@ -25,10 +27,15 @@ Target: **Canon EOS R5 (original), firmware 2.2.1 only**
 ## Not included
 
 - Canon firmware or ROM dumps.
-- BootDisk or card boot-sector tools.
+- BootDisk enable/disable tools for the camera. The separate boot-marker injector repairs only the SD-card markers.
 - Third-party LUT blobs (`card/R5LUTS` is a placeholder).
 - Optional `.mo` modules.
 - Unvalidated bracket types (flash, DOF, ISO, AE compensation, Bulb bracketing).
+
+## BootDisk and boot-card helpers (post-release addition)
+
+- [BootDisk and the boot card](BOOTDISK.md) — mandatory camera setting, card markers, recovery and the [boot flowchart](r5-boot-flowchart.png).
+- [R5_ML_BootInjector-v1.0.0.exe](https://github.com/ThenameTH/R5-MagicLantern/releases/download/r5.221-feature-pack-20261230-r2/R5_ML_BootInjector-v1.0.0.exe) — Windows GUI that restores the SD-card markers after a camera format. It cannot enable BootDisk and does not copy `AUTOEXEC.BIN` or `ML/`. Source: [tools/boot_injector](../../tools/boot_injector/).
 
 ## Install
 

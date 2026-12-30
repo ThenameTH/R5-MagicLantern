@@ -6,12 +6,14 @@ Experimental Magic Lantern build for the original **Canon EOS R5** on **firmware
 
 > Unofficial and experimental. Not affiliated with Canon. Use only on an original EOS R5 running firmware 2.2.1. This software can hang the camera or trigger an error; keep a recovery card and back up your data.
 
+> **BootDisk is mandatory.** The camera's persistent **BootDisk** setting must already be enabled before this build can start. SD-card markers (`EOS_DEVELOP` / `BOOTDISK`) and `AUTOEXEC.BIN` cannot bypass a disabled BootDisk. The card-marker injector only repairs the SD card; it does not enable BootDisk. See [BootDisk and the boot card](docs/r5/BOOTDISK.md) and the [boot flowchart](docs/r5/r5-boot-flowchart.png).
+
 ## Status
 
 - **Target:** original EOS R5, Canon firmware **2.2.1 only**.
 - **Camera validation:** the LUT Shelf path and the 2026-12-30 feature pack were tested on an R5 2.2.1 within the scopes documented in [Feature pack](docs/r5/FEATURE-PACK.md). The broader build is experimental.
 - **Scope:** main firmware for R5.221. R6-only high-level features are disabled, and optional modules are not part of this build.
-- **Not included:** Canon firmware/ROM dumps, card boot-flag tools, or third-party LUT blobs.
+- **Not included:** Canon firmware/ROM dumps, BootDisk enable/disable tools for the camera, or third-party LUT blobs. The separate boot-marker injector only repairs the SD-card markers.
 
 ## Features
 
@@ -37,15 +39,26 @@ Diagnostic file logging is disabled in this release: the firmware does not creat
 
 The LUT Shelf reads the user's own `R5LUTS` library. See [LUT Shelf](docs/r5/LUT-SHELF.md) for the card layout and limits.
 
+## BootDisk is mandatory
+
+**BootDisk is a setting in the camera, not a file on the card.** It must have been enabled once on the camera (a card that has already booted ML means it is on). No SD-card marker, `AUTOEXEC.BIN`, or card injector can make ML load while BootDisk is off.
+
+- The Windows helper [R5_ML_BootInjector-v1.0.0.exe](https://github.com/ThenameTH/R5-MagicLantern/releases/download/r5.221-feature-pack-20261230-r2/R5_ML_BootInjector-v1.0.0.exe) repairs only the SD-card `EOS_DEVELOP` / `BOOTDISK` markers after a camera format. It **cannot enable BootDisk**.
+- The [BootDisk guide](docs/r5/BOOTDISK.md) covers the difference between the camera setting and the card markers, the [boot flowchart](docs/r5/r5-boot-flowchart.png), recovery, and injector safety limits.
+- The injector source is in [tools/boot_injector](tools/boot_injector/).
+
 ## Getting started
 
-The camera must have **BootDisk enabled** and a boot-capable SD card prepared outside this repository. This project does not provide a boot-flag or boot-sector installer.
+The camera must have **BootDisk already enabled**. If you have previously booted ML from a prepared card on this camera, it is already on. If you have never enabled it, stop here: this release and the card injector cannot enable the camera setting for you.
+
+A boot-capable SD card needs the `EOS_DEVELOP` / `BOOTDISK` markers, `AUTOEXEC.BIN` and the `ML/` folder. A camera format removes the markers and files but does not turn BootDisk off; after formatting, copy the files and use the [boot-marker injector](https://github.com/ThenameTH/R5-MagicLantern/releases/download/r5.221-feature-pack-20261230-r2/R5_ML_BootInjector-v1.0.0.exe) to restore the markers.
 
 1. Download the release package (see **Releases** on GitHub).
 2. Power off the camera, remove the SD card and back up its contents.
 3. Copy the contents of the release's `card/` folder to the card root, keeping the `AUTOEXEC.BIN` and `ML/` layout.
-4. Insert the card, power on and open the Magic Lantern menu with the **Trash** button.
-5. Open **ML menu › LUT › LUT 胶片库**, select a card and press **SET** (or tap the centre card) to apply it.
+4. If the card was formatted, run the [boot-marker injector](https://github.com/ThenameTH/R5-MagicLantern/releases/download/r5.221-feature-pack-20261230-r2/R5_ML_BootInjector-v1.0.0.exe); see [BootDisk](docs/r5/BOOTDISK.md) for the exact rules.
+5. Insert the card, power on and open the Magic Lantern menu with the **Trash** button.
+6. Open **ML menu › LUT › LUT 胶片库**, select a card and press **SET** (or tap the centre card) to apply it.
 
 For the new feature pack, configure the camera and ML menus as described in [Feature pack](docs/r5/FEATURE-PACK.md). Focus stacking in particular needs the camera's shutter half-press AF moved off the shutter button; this is a Canon menu setting, not something the firmware can change on R5.
 
@@ -71,6 +84,8 @@ See [Building](docs/r5/BUILDING.md) for details and packaging notes.
 ## Documentation
 
 - [Install and recovery](docs/r5/INSTALL.md)
+- [BootDisk, boot flowchart and boot-card injector](docs/r5/BOOTDISK.md)
+- [Boot flowchart image](docs/r5/r5-boot-flowchart.png)
 - [Feature pack (2026-12-30)](docs/r5/FEATURE-PACK.md)
 - [Release notes r2 (2026-12-30)](docs/r5/RELEASE-NOTES-2026-12-30-r2.md)
 - [Release notes r1 (2026-12-30)](docs/r5/RELEASE-NOTES-2026-12-30.md)

@@ -1,11 +1,23 @@
 # Install and recovery
 
+> **BootDisk must already be enabled in the camera.** This is a persistent camera setting, not a card file. No SD-card marker, `AUTOEXEC.BIN`, or card injector can make ML load while BootDisk is off. The boot-marker injector only repairs the SD card; it cannot enable BootDisk. See [BootDisk and the boot card](BOOTDISK.md).
+
 ## Requirements
 
 - **Camera:** Canon EOS R5 (original), Canon firmware **2.2.1**.
-- **Boot:** the camera's `BootDisk` flag must already be enabled and the SD card must already be prepared to boot `AUTOEXEC.BIN`. This repository does not include boot-flag, boot-sector or installer tools.
+- **Boot:** the camera's `BootDisk` flag must already be enabled. The SD card must carry the `EOS_DEVELOP` / `BOOTDISK` markers and `AUTOEXEC.BIN`. A camera-formatted card loses both the markers and the files. The included Windows [boot-marker injector](../../tools/boot_injector/README.md) can restore the markers, but **not** the camera's BootDisk setting.
 - **Card:** back up the SD card before copying anything. Use a card you can recover from a computer.
 - **Do not install this build on an R6, R5 Mark II, R5 C, or an R5 on another firmware version.** The addresses and binaries are specific to EOS R5 firmware 2.2.1.
+
+## BootDisk and the boot card
+
+The [boot flowchart](r5-boot-flowchart.png) shows the order: camera BootDisk → SD markers → `AUTOEXEC.BIN` → ML. If BootDisk is off, every card falls through to normal Canon startup.
+
+- BootDisk is stored in the camera (BootInfo/NVRAM). It is not cleared by formatting a card.
+- `EOS_DEVELOP` and `BOOTDISK` are stored in the SD card's boot area. A camera format removes them.
+- `AUTOEXEC.BIN` and `ML/` are normal files at the SD card root. A camera format removes them.
+- The Windows injector writes only the markers/checksums after a format. It does not enable BootDisk, and it does not copy `AUTOEXEC.BIN` or `ML/`.
+- Detailed procedure, limitations and the offline test scope: [BootDisk and the boot card](BOOTDISK.md).
 
 ## Release contents
 
@@ -63,12 +75,13 @@ Some new menu entries are in English even when the Chinese UI is active (`Advanc
 ## Install
 
 1. Power off the camera, remove the SD card and copy its contents to a computer.
-2. Copy the contents of the release's `card/` folder to the card root.
+2. Copy the contents of the release's `card/` folder to the card root, keeping `AUTOEXEC.BIN` and `ML/` at the card root.
 3. If you already have a compatible `R5LUTS` library, copy it to the card root as well. Do not overwrite it with an empty folder. The release's `card/R5LUTS/README.md` is only a placeholder notice, not a LUT library.
-4. Insert the card and power on the camera.
-5. Press the **Trash** button to open the Magic Lantern menu.
-6. Open **LUT → LUT 胶片库**. Browse with left/right (or the direction keys), choose a card, and press **SET** or tap the centre card to apply it.
-7. Use **LUT → 恢复 Canon 标准色彩** to return to Canon Standard. The seven stock Picture Styles are unchanged.
+4. If the card was formatted, run the [boot-marker injector](../../tools/boot_injector/README.md) to restore `EOS_DEVELOP` / `BOOTDISK`; see [BootDisk](BOOTDISK.md). If the card was already prepared before this install, this step is not needed.
+5. Insert the card and power on the camera.
+6. Press the **Trash** button to open the Magic Lantern menu.
+7. Open **LUT → LUT 胶片库**. Browse with left/right (or the direction keys), choose a card, and press **SET** or tap the centre card to apply it.
+8. Use **LUT → 恢复 Canon 标准色彩** to return to Canon Standard. The seven stock Picture Styles are unchanged.
 
 For feature-pack usage (overlays, bracketing, bulb timer and focus stacking) see [Feature pack](FEATURE-PACK.md).
 
@@ -83,4 +96,4 @@ If the camera does not start or shows an error:
 3. On a computer, rename or remove `AUTOEXEC.BIN` from the card. With no `AUTOEXEC.BIN`, the camera boots normally while `BootDisk` remains enabled.
 4. For a known-good card state, restore the backup made before installation.
 
-Do not format the card as a first recovery step. `BootDisk` is a persistent camera setting, and card formatting removes the boot markers this build needs.
+Do not format the card as a first recovery step. `BootDisk` is a persistent camera setting, and card formatting removes the boot markers and ML files this build needs. After a format, restore `AUTOEXEC.BIN` and `ML/`, then use the [boot-marker injector](../../tools/boot_injector/README.md) to re-add the markers.

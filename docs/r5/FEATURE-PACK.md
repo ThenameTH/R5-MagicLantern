@@ -9,6 +9,8 @@ This feature pack extends the R5.221 LUT Shelf release with four hardware-tested
 
 The release is experimental. It targets only the **original Canon EOS R5 on firmware 2.2.1**. Keep a card backup and a recovery card. Each feature below was validated only in the camera mode, settings and scope listed. Anything not listed remains unverified and may hang the camera or produce an error.
 
+> **BootDisk prerequisite:** the camera's persistent `BootDisk` flag must already be enabled. Boot markers or `AUTOEXEC.BIN` on the SD card cannot enable it. See [BootDisk and the boot card](BOOTDISK.md).
+
 > This revision (r2) is built from source commit `5747d5d` and includes the CFexpress focus-stacking trigger fix from commit `d93691f`. The diagnostic log file and the `R5 Focus Step Test` development menu from earlier builds are removed.
 
 ## 1. Image-analysis overlays
