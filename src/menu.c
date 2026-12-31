@@ -43,6 +43,7 @@
 #include "fio-ml.h"
 #include "lut_shelf.h"
 #include "ui_draw.h"
+#include "r5_ui_theme.h"
 
 #define CONFIG_MENU_ICONS
 //~ #define CONFIG_MENU_DIM_HACKS
@@ -60,21 +61,31 @@
 #define MENU_HELP_Y_POS_2 456
 #define MENU_WARNING_Y_POS (menu_lv_transparent_mode ? 425 : 456)
 
-/* Palette index 40 is #1b1b1b (index 37 is magenta!); keep the chrome quiet. */
-#define MENU_BG_COLOR_HEADER_FOOTER 40    /* #1b1b1b graphite chrome */
-#define MENU_CARD_EDGE COLOR_GRAY(7)      /* #242424 hairline */
-#define MENU_ROW_SELECT_BG COLOR_GRAY(15) /* #323232 elevated capsule */
+/* Obsidian Amber: warm graphite chrome, amber accents, inset black card. */
+#define MENU_BG_COLOR_HEADER_FOOTER R5_UI_HEADER
+#define MENU_CARD_EDGE R5_UI_CARD_EDGE
+#define MENU_ROW_SELECT_BG R5_UI_ROW_SELECT
 
 extern int bmp_color_scheme;
-#define MENU_BAR_COLOR 4                       /* #a33800 burnt orange */
-#define MENU_ACCENT_COLOR COLOR_ORANGE        /* bright Hasselblad-style accent */
+#define MENU_BAR_COLOR R5_UI_ACCENT
+#define MENU_ACCENT_COLOR R5_UI_ACCENT
+
+/* A roomier top-level menu, closer to a modern camera UI.  Submenus keep
+ * their compact popup geometry so their sizing and touch map stay stable. */
+#define R5_MENU_HEADER_H     50
+#define R5_MENU_CARD_Y       58
+#define R5_MENU_CARD_H       360
+#define R5_MENU_ROWS_Y       92
+#define R5_MENU_ROWS_H       320
+#define R5_MENU_ROW_H        44
+#define R5_MENU_TAB_X        190
 
 #ifdef CONFIG_MENU_ICONS
 #define SUBMENU_OFFSET 48
-#define MENU_OFFSET 38
+#define MENU_OFFSET 44
 #else
 #define SUBMENU_OFFSET 30
-#define MENU_OFFSET 20
+#define MENU_OFFSET 44
 #endif
 
 #define MY_MENU_NAME "MyMenu"
@@ -2411,6 +2422,29 @@ static void menu_clean_footer()
     bmp_fill(bgu, 0, 480-h, 720, h);
 }
 
+/*
+ * The Shoot page gains a compact guide for the new card-based pre-shoot.
+ * This is deliberately scoped to that one entry; other pages keep their
+ * normal footer help and do not get an invented summary.
+ */
+static void r5_theme_preshoot_strip(struct menu_entry * entry, int y)
+{
+    if (!entry || strcmp(entry->name, "R5 Pre-shoot") != 0)
+        return;
+
+    int top = y + 342;
+    ui_round_rect(R5_UI_PANEL, R5_UI_CARD_EDGE, 45, top, 654, 64, 13, 1);
+    ui_fill_pill(R5_UI_ACCENT, 57, top + 10, 3, 44);
+    bmp_printf(FONT(FONT_UI_24, R5_UI_TEXT, NO_BG_ERASE), 68, top + 8,
+               "%s", entry->name);
+    bmp_printf(FONT(FONT_MED, R5_UI_HELP, NO_BG_ERASE), 68, top + 33,
+               "%s", "半按连拍，全按保留");
+    bmp_printf(FONT(FONT_SMALL, R5_UI_VALUE, NO_BG_ERASE) | FONT_ALIGN_RIGHT,
+               686, top + 10, "%s", "CARD-BASED");
+    bmp_printf(FONT(FONT_SMALL, R5_UI_DIM, NO_BG_ERASE) | FONT_ALIGN_RIGHT,
+               686, top + 39, "%s", "R5 / 2.2.1");
+}
+
 static int check_default_warnings(struct menu_entry * entry, char* warning)
 {
     warning[0] = 0;
@@ -2827,6 +2861,29 @@ skip_name:
     
     if (use_small_font)
         fnt = (fnt & ~FONT_MASK) | FONT_UI_24;
+
+    /* Quiet value column: OFF/secondary values recede, while an active
+     * ON state picks up the amber highlight. */
+    int fnt_value = fnt;
+    if (info->enabled && info->warning_level != MENU_WARN_NOT_WORKING &&
+        !(submenu_level && !in_submenu))
+    {
+        int vcol = entry->selected ? R5_UI_TEXT : R5_UI_VALUE;
+        if (info->value[0] == 'O' && info->value[1] == 'N' && info->value[2] == 0)
+            vcol = R5_UI_ACCENT_BRIGHT;
+        fnt_value = (int)((uint32_t)fnt & 0xFFFFFF00u) | (vcol & 0xFF);
+    }
+
+    /* Action rows that expose a plain ON/OFF state get a compact switch on
+     * the right, matching the selected-row design. */
+    int action_switch = 0;
+    if (entry->icon_type == IT_ACTION && !entry->children && !info->rinfo[0] &&
+        info->enabled &&
+        info->warning_level != MENU_WARN_NOT_WORKING &&
+        !(submenu_level && !in_submenu) &&
+        (!strcmp(info->value, "ON") || !strcmp(info->value, "OFF")))
+        action_switch = 1;
+    int switch_space = action_switch ? 38 : 0;
     
     // far right end
     /* Leave a quiet 6 px gutter inside the inset content card on the right;
@@ -2844,7 +2901,7 @@ skip_name:
     // value string too big? move it to the left
     int val_width = bmp_string_width(fnt, info->value);
     int end = w + val_width;
-    int wmax = x_end - x;
+    int wmax = x_end - x - switch_space;
 
     // right-justified info field?
     int rlen = bmp_string_width(fnt, info->rinfo);
@@ -2878,7 +2935,7 @@ skip_name:
 
     // print value field
     bmp_printf(
-        fnt,
+        fnt_value,
         xval, y + y_font_offset,
         "%s",
         info->value
@@ -2969,6 +3026,9 @@ skip_name:
             {
                 int select_bg = customize_mode ? color_left : MENU_ROW_SELECT_BG;
                 ui_recolor_round_rect(COLOR_BLACK, select_bg, bx, by, bw, bh, br);
+                if (!customize_mode)
+                    ui_fill_pill(MENU_ACCENT_COLOR, bx + 1,
+                                 y + (h - 20) / 2, 2, 20);
             }
         }
         else
@@ -2985,12 +3045,22 @@ skip_name:
         }
     }
 
+    if (action_switch)
+    {
+        int on = !strcmp(info->value, "ON");
+        int sx = x_end - 30;
+        int sy = y + (h - 16) / 2;
+        ui_fill_round_rect(on ? R5_UI_ACCENT : R5_UI_DIVIDER,
+                           sx, sy, 30, 16, 8);
+        ui_fill_ellipse(R5_UI_TEXT, on ? sx + 22 : sx + 8, sy + 8, 6, 6);
+    }
+
     // display help
     if (entry->selected && !menu_lv_transparent_mode)
     {
         char help1_buf[MENU_MAX_HELP_LEN];
         char help2_buf[MENU_MAX_HELP_LEN];
-        int help_color = 70;
+        int help_color = R5_UI_HELP;
         
         /* overriden help will go in first free slot */
         char* help1 = (char*)entry->help;
@@ -3037,7 +3107,7 @@ skip_name:
                     if (len > 700) break;
                     STR_APPEND(help2_buf, "%s%s", pickbox_string(entry, i), i < entry->max ? " / " : ".");
                 }
-                help_color = 50;
+                help_color = R5_UI_DIM;
                 help2 = help2_buf;
             }
         }
@@ -3501,11 +3571,13 @@ menu_display(
     //hide upper menu for vscroll
     int pos = get_menu_selected_pos(menu);
     int num_visible = get_menu_visible_count(menu);
-    int target_height = menu->submenu_height ? menu->submenu_height - 54 : 370;
+    int row_h = submenu_level ? font_large.height : R5_MENU_ROW_H;
+    int target_height = menu->submenu_height ? menu->submenu_height - 54 :
+                        (submenu_level ? 370 : R5_MENU_ROWS_H);
     if (is_menu_active("Help")) target_height -= 20;
     if (is_menu_active("Focus")) target_height -= 70;
-    int natural_height = num_visible * font_large.height;
-    int ideal_num_items = target_height / font_large.height;
+    int natural_height = num_visible * row_h;
+    int ideal_num_items = target_height / row_h;
 
     /* if the menu items does not exceed max count by too much (e.g. 12 instead of 11),
      * prefer to squeeze them vertically in order to avoid scrolling. */
@@ -3514,7 +3586,7 @@ menu_display(
     if (num_visible > ideal_num_items + 1)
     {
         num_visible = ideal_num_items;
-        natural_height = num_visible * font_large.height;
+        natural_height = num_visible * row_h;
         /* leave some space for the scroll indicators */
         target_height -= submenu_level ? 16 : 12;
         y += submenu_level ? 4 : 2;
@@ -3581,14 +3653,14 @@ menu_display(
             }
             
             // display current entry
-            int ok = menu_entry_process(menu, entry, x, y, font_large.height + local_spacing, only_selected);
+            int ok = menu_entry_process(menu, entry, x, y, row_h + local_spacing, only_selected);
             
             // entry asked for custom draw? stop here
             if (!ok)
                 goto end;
             
             // move down for next item
-            y += font_large.height + local_spacing;
+            y += row_h + local_spacing;
             
             i++;
         }
@@ -4046,11 +4118,16 @@ show_vscroll(struct menu * parent){
     int pos = get_menu_selected_pos(parent);
     int max = get_menu_visible_count(parent);
 
-    int menu_len = MENU_LEN;
+    int row_h = submenu_level ? font_large.height : R5_MENU_ROW_H;
+    int target_height = parent->submenu_height ? parent->submenu_height - 54 :
+                        (submenu_level ? 370 : R5_MENU_ROWS_H);
+    if (is_menu_active("Help")) target_height -= 20;
+    if (is_menu_active("Focus")) target_height -= 70;
+    int menu_len = submenu_level ? MENU_LEN : target_height / row_h;
     
     if(max > menu_len + 1){
-        int y_lo = 44;
-        int h = submenu_level ? 378 : 385;
+        int y_lo = submenu_level ? 44 : 96;
+        int h = submenu_level ? 378 : 312;
         int size = (h - y_lo) * menu_len / max;
         int y = y_lo + ((h - size) * (pos-1) / (max-1));
         int x = MIN(360 + g_submenu_width/2, 720-3);
@@ -4069,6 +4146,7 @@ void menus_display(
 )
 {
     g_submenu_width = 720;
+    r5_ui_apply_menu_palette();
 
     if (duplicate_check_dirty)
         check_duplicate_entries();
@@ -4121,28 +4199,31 @@ void menus_display(
     // how many tabs should we display? we should know in order to adjust the spacing between them
     // keep the conditions in sync with the next loop
     int num_tabs = 0;
+    int selected_tab = 0;
     for(struct menu * tmp_menu = menu ; tmp_menu ; tmp_menu = tmp_menu->next )
     {
         if (!menu_has_visible_items(tmp_menu) && !tmp_menu->selected)
             continue; // empty menu
         if (IS_SUBMENU(tmp_menu))
             continue;
+        if (tmp_menu->selected)
+            selected_tab = num_tabs + 1;
         num_tabs++;
     }
     
-    int x = orig_x + junkie_mode ? 2 : 150;
-    int icon_spacing = junkie_mode ? 716 / num_tabs : (720 - 150) / num_tabs;
+    int tab_x = junkie_mode ? 2 : R5_MENU_TAB_X;
+    int x = orig_x + tab_x;
+    int icon_spacing = junkie_mode ? 716 / num_tabs : (720 - R5_MENU_TAB_X) / num_tabs;
     
-    int bgs = COLOR_BLACK;
+    int bgs = R5_UI_TILE;
     int bgu = MENU_BG_COLOR_HEADER_FOOTER;
-    int fgu = COLOR_GRAY(35);
-    int fgs = MENU_ACCENT_COLOR;
+    int fgu = R5_UI_DIM;
+    int fgs = R5_UI_ACCENT_BRIGHT;
 
     if (customize_mode) fgs = get_customize_color();
 
-    bmp_fill(bgu, orig_x, y, 720, 42);
-    //~ bmp_fill(fgu, orig_x, y+42, 720, 2);
-    bmp_fill(MENU_CARD_EDGE, orig_x, y + 42, 720, 1);
+    bmp_fill(bgu, orig_x, y, 720, R5_MENU_HEADER_H);
+    bmp_fill(R5_UI_DIVIDER, orig_x, y + R5_MENU_HEADER_H, 720, 1);
 
     /* Graphite footer band and the quiet inset content card.  Submenus draw
      * their own floating panel above this; the transparent LiveView mode
@@ -4154,9 +4235,19 @@ void menus_display(
     }
     if (!submenu && !menu_lv_transparent_mode && !junkie_mode)
     {
-        /* Align the card with the row column (text starts at x=38, values end
-         * at x=705): a 6 px inner gutter on each side. */
-        ui_round_rect(COLOR_BLACK, MENU_CARD_EDGE, 32, 48, 680, 380, 16, 1);
+        ui_round_rect(COLOR_BLACK, MENU_CARD_EDGE, 32, y + R5_MENU_CARD_Y,
+                      680, R5_MENU_CARD_H, 18, 1);
+        ui_fill_pill(R5_UI_ACCENT_DIM, 40, y + R5_MENU_CARD_Y + 12, 2, 10);
+        bmp_printf(FONT(FONT_SMALL, R5_UI_VALUE, NO_BG_ERASE), 47,
+                   y + R5_MENU_CARD_Y + 11, "MAGIC LANTERN");
+        if (num_tabs > 0 && selected_tab > 0)
+        {
+            char page[16];
+            snprintf(page, sizeof(page), "%02d / %02d", selected_tab, num_tabs);
+            uint32_t pf = FONT(FONT_SMALL, R5_UI_DIM, NO_BG_ERASE);
+            int pw = bmp_string_width(pf, page);
+            bmp_printf(pf, 698 - pw, y + R5_MENU_CARD_Y + 11, "%s", page);
+        }
     }
     
     for( ; menu ; menu = menu->next )
@@ -4170,17 +4261,21 @@ void menus_display(
         
         if (!menu_lv_transparent_mode)
         {
-            if (menu->selected)
-                ui_fill_round_rect(bg, x - 4, y + 2, icon_spacing + 3, 38, 14);
-
             int icon_char = menu->icon ? menu->icon : menu->name[0];
             /* a tab without an icon (e.g. a Lua menu.new) is drawn as its first
              * letter in Canon's font; without that font it would be invisible */
             if (!menu->icon && !bfnt_ok())
                 icon_char = ICON_ML_SCRIPT;
             int icon_width = bfnt_char_get_width(icon_char);
+            if (menu->selected)
+            {
+                int tile_w = MIN(42, icon_spacing - 4);
+                int tile_x = x + (icon_spacing - tile_w) / 2;
+                ui_round_rect(bg, R5_UI_TILE_EDGE, tile_x, y + 7,
+                              tile_w, 36, 12, 1);
+            }
             int x_ico = x + (icon_spacing - icon_width) / 2 + 1;
-            bfnt_draw_char(icon_char, x_ico, y + 2, fg, NO_BG_ERASE);
+            bfnt_draw_char(icon_char, x_ico, y + 8, fg, NO_BG_ERASE);
 
             if (menu->selected)
             {
@@ -4188,9 +4283,9 @@ void menus_display(
                 {
                     /* White title with a small amber mark, Apple-settings
                      * style, instead of the 32 px orange bitmap face. */
-                    ui_fill_pill(MENU_ACCENT_COLOR, orig_x + 14, y + 13, 4, 16);
-                    bmp_printf(FONT(FONT_UI_24, COLOR_WHITE, NO_BG_ERASE),
-                               orig_x + 25, y + 9, "%s", menu->name);
+                    ui_fill_pill(MENU_ACCENT_COLOR, orig_x + 22, y + 15, 3, 20);
+                    bmp_printf(FONT(FONT_UI_24, R5_UI_TEXT, NO_BG_ERASE),
+                               orig_x + 32, y + 13, "%s", menu->name);
                 }
             }
             x += icon_spacing;
@@ -4218,9 +4313,14 @@ void menus_display(
             menu_display(
                 menu,
                 orig_x + MENU_OFFSET,
-                y + 55, 
+                y + R5_MENU_ROWS_Y,
                 edit_mode ? 1 : 0
             );
+
+            if (!edit_mode && !junkie_mode && !menu_lv_transparent_mode &&
+                !strcmp(menu->name, "Shoot") &&
+                get_menu_visible_count(menu) <= 5)
+                r5_theme_preshoot_strip(get_selected_menu_entry(menu), y);
             
             show_vscroll(menu);
             show_hidden_items(menu, 0);
@@ -4841,7 +4941,8 @@ menu_redraw_do()
         }
         else
         {
-            bmp_fill(COLOR_BLACK, 0, 40, 720, 400 );
+            bmp_fill(COLOR_BLACK, 0, R5_MENU_HEADER_H, 720,
+                     430 - R5_MENU_HEADER_H);
         }
         //~ prev_z = z;
         
@@ -5832,11 +5933,13 @@ static int ml_touch_find_row(struct menu *menu, int origin_y, int tx, int ty,
         return 0;
 
     int pos = get_menu_selected_pos(menu);
-    int target_height = menu->submenu_height ? menu->submenu_height - 54 : 370;
+    int row_h = submenu_level ? font_large.height : R5_MENU_ROW_H;
+    int target_height = menu->submenu_height ? menu->submenu_height - 54 :
+                        (submenu_level ? 370 : R5_MENU_ROWS_H);
     if (is_menu_active("Help")) target_height -= 20;
     if (is_menu_active("Focus")) target_height -= 70;
-    int natural_height = total_visible * font_large.height;
-    int ideal_num_items = target_height / font_large.height;
+    int natural_height = total_visible * row_h;
+    int ideal_num_items = target_height / row_h;
     int num_rows = total_visible;
     int y = origin_y;
     int scroll_pos = 0;
@@ -5844,7 +5947,7 @@ static int ml_touch_find_row(struct menu *menu, int origin_y, int tx, int ty,
     if (total_visible > ideal_num_items + 1)
     {
         num_rows = ideal_num_items;
-        natural_height = num_rows * font_large.height;
+        natural_height = num_rows * row_h;
         target_height -= submenu_level ? 16 : 12;
         y += submenu_level ? 4 : 2;
         scroll_pos = menu->scroll_pos;
@@ -5884,7 +5987,7 @@ static int ml_touch_find_row(struct menu *menu, int origin_y, int tx, int ty,
                 D = D + 2 * dy;
             }
         }
-        int h = font_large.height + local_spacing;
+        int h = row_h + local_spacing;
         if (ty >= y && ty < y + h)
             return visible_index;
         y += h;
@@ -5936,11 +6039,11 @@ static void ml_touch_handle_tab(int mx)
     if (n < 1)
         return;
 
-    int spacing = (720 - 150) / n;
+    int spacing = (720 - R5_MENU_TAB_X) / n;
     if (spacing < 1)
         return;
 
-    int target = (mx - 150) / spacing;
+    int target = (mx - R5_MENU_TAB_X) / spacing;
     target = COERCE(target, 0, n - 1);
 
     int current = -1;
@@ -5992,8 +6095,8 @@ static void ml_touch_handle_tap(uint32_t raw_x, uint32_t raw_y)
         return;
     }
 
-    /* The tab background is 42 px high; allow the gap up to the first row. */
-    if (!submenu && my >= 0 && my < 55 && mx >= 150 && mx < 720)
+    /* Header tab strip: include the small gap above the card. */
+    if (!submenu && my >= 0 && my < R5_MENU_CARD_Y && mx >= R5_MENU_TAB_X && mx < 720)
     {
         ml_touch_handle_tab(mx);
         return;
@@ -6007,7 +6110,7 @@ static void ml_touch_handle_tap(uint32_t raw_x, uint32_t raw_y)
     }
     else if (active_menu)
     {
-        target_pos = ml_touch_find_row(active_menu, 55, mx, my, 0, 720);
+        target_pos = ml_touch_find_row(active_menu, R5_MENU_ROWS_Y, mx, my, 0, 720);
     }
 
     if (target_pos > 0 && active_menu)

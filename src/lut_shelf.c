@@ -90,8 +90,9 @@ static const char *const lut_cat_labels[LUT_NCATS] =
 
 static const uint32_t lut_bg_rgb[8] =
 {
-    0x070709u, 0x09090Bu, 0x0B0B0Du, 0x0D0D0Fu,
-    0x0F0F11u, 0x111113u, 0x131315u, 0x181617u
+    /* Obsidian Amber: warm graphite rather than the old blue-black. */
+    0x090909u, 0x0A0908u, 0x0D0B0Au, 0x100E0Cu,
+    0x14110Fu, 0x181410u, 0x1D1712u, 0x231B13u
 };
 
 struct lut_sprite
@@ -356,12 +357,12 @@ static void lut_ui_palette(void)
 {
     for (int i = 0; i < 8; i++)
         lut_set_palette_entry(241 + i, lut_bg_rgb[i]);
-    lut_set_palette_entry(249, 0x131316u);  /* panel */
-    lut_set_palette_entry(250, 0x303036u);  /* hairline / pill edge */
-    lut_set_palette_entry(251, 0x84848Eu);  /* tertiary text */
-    lut_set_palette_entry(252, 0xC4C4CCu);  /* secondary text */
-    lut_set_palette_entry(253, 0xF2F2F4u);  /* primary text */
-    lut_set_palette_entry(254, 0xF2A33Cu);  /* amber accent */
+    lut_set_palette_entry(249, 0x12100Du);  /* panel */
+    lut_set_palette_entry(250, 0x423428u);  /* hairline / pill edge */
+    lut_set_palette_entry(251, 0x82786Cu);  /* tertiary text */
+    lut_set_palette_entry(252, 0xC4B9AAu);  /* secondary text */
+    lut_set_palette_entry(253, 0xF6F0E7u);  /* primary text */
+    lut_set_palette_entry(254, 0xF0912Bu);  /* amber accent */
 }
 
 static void lut_ui_palette_reset(void)
@@ -660,11 +661,9 @@ static void lut_draw_top_bar(int count)
     bmp_printf(FONT(FONT_UI_24, 252, NO_BG_ERASE), 12 + (86 - bw) / 2, 12,
                "%s", back);
 
-    /* Title, letter spaced like the reference shelf */
-    const char *title = "L U T";
-    int tw = lut_text_width(FONT_UI_24, title);
-    bmp_printf(FONT(FONT_UI_24, 252, NO_BG_ERASE), 360 - tw / 2, 12,
-               "%s", title);
+    /* Left-aligned title with the same amber mark as the menu. */
+    ui_fill_pill(254, 122, 15, 3, 20);
+    bmp_printf(FONT(FONT_UI_24, 253, NO_BG_ERASE), 133, 12, "LUT");
 
     /* Count at the right */
     char num[8];
@@ -684,10 +683,10 @@ static void lut_draw_category_tabs(void)
         int cx = 235 + i * 62;
         int active = i == lut_cat;
         uint32_t color = active ? 254 : 251;
+        if (active)
+            ui_round_rect(248, 250, cx - 28, 53, 56, 30, 15, 1);
         lut_draw_text_centered(FONT(FONT_UI_24, color, NO_BG_ERASE), cx, 55,
                                lut_cat_labels[i]);
-        if (active)
-            ui_fill_pill(254, cx - 12, 80, 24, 3);
     }
 }
 
@@ -735,6 +734,9 @@ static void lut_draw_stage(int idx)
 
     if (art == 'c')
     {
+        /* Film sprites sit on a quiet inset stage, tying the shelf to the
+         * Obsidian Amber menu card.  Digital swatches already are cards. */
+        ui_round_rect(249, 250, 84, 88, 552, 228, 26, 1);
         if (n > 1 && lut_loaded_left_id >= 0)
         {
             int w = lut_left_sprite.w, h = lut_left_sprite.h;
@@ -854,7 +856,7 @@ static void lut_draw_pills(const struct lut_item *it, int y)
     {
         ui_round_rect(249, 250, x, y, widths[i], 28, 14, 1);
         int tw = lut_text_width(FONT_UI_24, labels[i]);
-        bmp_printf(FONT(FONT_UI_24, 253, NO_BG_ERASE),
+        bmp_printf(FONT(FONT_UI_24, 252, NO_BG_ERASE),
                    x + (widths[i] - tw) / 2, y + 2, "%s", labels[i]);
         x += widths[i] + 8;
     }
@@ -864,14 +866,20 @@ static void lut_draw_hints(void)
 {
     bmp_fill(241, 0, 448, 720, 32);
     bmp_fill(250, 0, 448, 720, 1);
-    bmp_printf(FONT(FONT_UI_24, 251, NO_BG_ERASE), 20, 452,
-               "%s", "< >  左右滑动");
+    const char *arrows = "< >";
+    int aw = lut_text_width(FONT_UI_24, arrows);
+    bmp_printf(FONT(FONT_UI_24, 254, NO_BG_ERASE), 20, 452, "%s", arrows);
+    bmp_printf(FONT(FONT_UI_24, 251, NO_BG_ERASE), 20 + aw + 4, 452,
+               "%s", "左右滑动");
     lut_draw_text_centered(FONT(FONT_UI_24, 252, NO_BG_ERASE), 360, 452,
                            "轻点中央卡片应用");
     const char *right = "Q 返回";
     int rw = lut_text_width(FONT_UI_24, right);
-    bmp_printf(FONT(FONT_UI_24, 251, NO_BG_ERASE), 702 - rw, 452,
-               "%s", right);
+    int qw = lut_text_width(FONT_UI_24, "Q");
+    bmp_printf(FONT(FONT_UI_24, 254, NO_BG_ERASE), 702 - rw, 452,
+               "%s", "Q");
+    bmp_printf(FONT(FONT_UI_24, 251, NO_BG_ERASE), 702 - rw + qw, 452,
+               "%s", " 返回");
 }
 
 static void lut_draw_error(void)
