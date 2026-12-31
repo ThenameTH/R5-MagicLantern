@@ -59,6 +59,10 @@
 #define LUT_STYLE_STANDARD  0x81u
 #define LUT_STYLE_USER1     0x21u
 
+/* Wait for Canon's startup work and the card mount to settle before
+ * restoring the saved LUT.  The restore task is low priority and runs once. */
+#define LUT_RESTORE_DELAY_MS 2500u
+
 #define LUT_CAT_COLOUR      0
 #define LUT_CAT_SLIDE       1
 #define LUT_CAT_BW          2
@@ -560,20 +564,66 @@ static int lut_apply_id(int id)
     return 1;
 }
 
+/*
+ * Re-apply the LUT selected in the previous session.
+ *
+ * ACTIVE.TXT only records the selection; Canon does not keep ML's injected
+ * UserDef1 LUT blob over a power cycle.  Restore it once after boot, but do
+ * not race a user who has already opened the shelf or started another apply.
+ */
+static void lut_restore_task(void *unused)
+{
+    (void)unused;
+
+    msleep(LUT_RESTORE_DELAY_MS);
+
+    int id = 0;
+    for (int attempt = 0; attempt < 4; attempt++)
+    {
+        id = lut_read_active_id();
+        if (id > 0)
+            break;
+        msleep(300);
+    }
+    if (id <= 0 || lut_open)
+        return;
+
+    if (__atomic_exchange_n(&lut_applying, 1, __ATOMIC_ACQ_REL))
+        return;
+
+    int ok = 0;
+    for (int attempt = 0; attempt < 3 && !ok; attempt++)
+    {
+        if (lut_open)
+            break;
+        ok = lut_apply_id(id);
+        if (!ok)
+            msleep(400);
+    }
+
+    __atomic_store_n(&lut_applying, 0, __ATOMIC_RELEASE);
+    if (ok)
+        menu_redraw();
+}
+
+TASK_CREATE("lut.restore", lut_restore_task, 0, 0x1f, 0x2000);
+
 static void lut_shelf_apply_current(void)
 {
-    if (lut_applying)
+    if (__atomic_exchange_n(&lut_applying, 1, __ATOMIC_ACQ_REL))
         return;
     int idx = lut_current_item_index();
     if (idx < 0)
+    {
+        __atomic_store_n(&lut_applying, 0, __ATOMIC_RELEASE);
         return;
+    }
     int id = lut_items[idx].id;
-    lut_applying = 1;
     lut_error = 0;
     menu_redraw();
     msleep(40);
     int ok = lut_apply_id(id);
-    lut_applying = 0;
+    __atomic_store_n(&lut_applying, 0, __ATOMIC_RELEASE);
     if (!ok)
     {
         snprintf(lut_status, sizeof(lut_status), "加载 %02d 失败", id);
@@ -1334,6 +1384,7 @@ static void lut_menu_disable(void *priv, int delta)
     uint32_t standard = LUT_STYLE_STANDARD;
     _prop_request_change(PROP_PICTURE_STYLE, &standard, 4u);
     lut_loaded_id = 0;
+    lut_write_active(0);
     menu_redraw();
 }
 

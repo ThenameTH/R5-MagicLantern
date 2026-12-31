@@ -25,7 +25,9 @@ Applying a LUT uses Canon's custom Picture Style slot:
 
 Only **UserDef1** is written. Canon's built-in Standard, Portrait, Landscape, Neutral, Faithful, Monochrome, Auto and Fine Detail styles are not overwritten or remapped.
 
-The selected id is also written to `R5LUTS/ACTIVE.TXT`. This is the item highlighted when the shelf opens next time; it does not automatically apply a LUT at power-on.
+The selected id is also written to `R5LUTS/ACTIVE.TXT`. This is the item highlighted when the shelf opens next time. A low-priority `lut.restore` task waits for Canon's startup work and the card mount to settle, then re-applies that id automatically once after power-on, so the selected LUT returns after a power cycle.
+
+Choosing **恢复 Canon 标准色彩** switches to Standard and writes `00` to `ACTIVE.TXT`; the next boot will not restore a LUT. If the saved blob is missing or unreadable when the boot restore runs, the restore is skipped and the LUT entry will not claim that a LUT is active. Opening the LUT Shelf before the boot task finishes also makes it skip to avoid racing the UI; applying a LUT from the shelf works as before.
 
 ## Card files
 
