@@ -96,6 +96,16 @@
  * prop_write_allow[] and pass the exact length/value check for R5. */
 #define CONFIG_R5_PROP_WRITE_FRAMEWORK
 
+/* Card-based pre-shoot: a real half-press starts a synthetic continuous burst,
+ * a real full-press marks the moment and keeps the sequence; an attempt that
+ * ends without full-press deletes its own new still images after the camera
+ * is idle.  This is not an in-memory pre-capture. */
+#define FEATURE_R5_PRESHOOT
+/* Optional diagnostic log (ML/R5PRESHOT.LOG).  Off in normal builds: the
+ * always-needed R5PRE_NNNN.TXT marker file is still written.  Define this
+ * macro only for a debugging build. */
+// #define FEATURE_R5_PRESHOT_LOG
+
 #undef CONFIG_CRASH_LOG
 #undef CONFIG_PROP_REQUEST_CHANGE
 #undef CONFIG_AUTOBACKUP_ROM

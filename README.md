@@ -1,6 +1,6 @@
 # Magic Lantern for Canon EOS R5 · Firmware 2.2.1
 
-Experimental Magic Lantern build for the original **Canon EOS R5** on **firmware 2.2.1**. It is based on Magic Lantern and the EOS R6 port by simoneluconi; the R5.221 platform adds the LUT Shelf, a touch-friendly Chinese menu UI, and the 2026-12-30 feature pack (image-analysis overlays, exposure/HDR bracketing, Bulb Timer and focus stacking).
+Experimental Magic Lantern build for the original **Canon EOS R5** on **firmware 2.2.1**. It is based on Magic Lantern and the EOS R6 port by simoneluconi; the R5.221 platform adds the LUT Shelf, a touch-friendly Chinese menu UI, and the 2026-12-30 feature pack (image-analysis overlays, exposure/HDR bracketing, Bulb Timer and focus stacking). The 2026-12-31 pre-shoot addition is a card-based R5 Pre-Shoot workflow with a host-side frame selector.
 
 > **Revision 2 (2026-12-30):** fixes focus stacking when a CFexpress card is inserted (previous r1 could report Err70 or freeze before the first frame), removes the diagnostic log file (`R5DIAG.TXT`) and removes the `R5 Focus Step Test` development menu. See [Release notes r2](docs/r5/RELEASE-NOTES-2026-12-30-r2.md).
 
@@ -27,6 +27,15 @@ Four hardware-tested feature groups are included on top of the base R5.221 build
 - **Focus stacking** — 3-frame LCD-photo stack tested (lens focus distance 79 → 85 → 92 cm), both without a CF card and with a CFexpress card inserted (recording to SD in the CF test). Requires an AF lens in One-Shot AF, Continuous AF off, single-shot drive, HDR off, and **shutter half-press reassigned to "Metering only"** in Canon's Customize Buttons. See the [Feature pack guide](docs/r5/FEATURE-PACK.md) for the exact menu settings. Automatic restoration to the starting focus is approximate.
 
 Diagnostic file logging is disabled in this release: the firmware does not create or write `ML/LOGS/R5DIAG.TXT`. The `R5 Focus Step Test` development menu from earlier builds is not included.
+
+### R5 Pre-Shoot (2026-12-31, v0.4.4)
+
+Card-based pre-shoot for the original R5. With **Shoot → R5 Pre-shoot** enabled, a real half-press starts a synthetic continuous burst, a real full-press marks and keeps the sequence, and an attempt with no full press asks Canon's FileMgr to delete only its own new still images. Every frame is written to the card first; this is **not** in-memory pre-capture.
+
+- Hardware-tested in v0.4.3: a pure half-press removed its 6 own frames through `FM_RemoveFile` and playback cleared without a reboot; a real full-press was caught by the physical SW2 callback hook and saved with `R5PRE_0006.TXT`. v0.4.4 only disables diagnostic logging.
+- v0.4.4 writes no `ML/R5PRESHOT.LOG`; the `R5PRE_NNNN.TXT` markers remain.
+- The host selector in `tools/r5_preshot` keeps about 0.5 s before the anchor plus all marked frames from the anchor onward, and never changes source files. Its 15 tests pass.
+- See the [Pre-Shoot guide](docs/r5/PRESHOOT.md) for camera settings, install, limits and release artifacts.
 
 ### Base build features
 
@@ -87,6 +96,8 @@ See [Building](docs/r5/BUILDING.md) for details and packaging notes.
 - [BootDisk, boot flowchart and boot-card injector](docs/r5/BOOTDISK.md)
 - [Boot flowchart image](docs/r5/r5-boot-flowchart.png)
 - [Feature pack (2026-12-30)](docs/r5/FEATURE-PACK.md)
+- [R5 Pre-Shoot (v0.4.4)](docs/r5/PRESHOOT.md)
+- [R5 Pre-Shoot release notes (2026-12-31)](docs/r5/RELEASE-NOTES-2026-12-31-PRESHOOT.md)
 - [Release notes r2 (2026-12-30)](docs/r5/RELEASE-NOTES-2026-12-30-r2.md)
 - [Release notes r1 (2026-12-30)](docs/r5/RELEASE-NOTES-2026-12-30.md)
 - [LUT Shelf](docs/r5/LUT-SHELF.md)

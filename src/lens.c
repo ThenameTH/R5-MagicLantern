@@ -3151,6 +3151,51 @@ void sw12_take_picture()
     SW2(0, 0);
     SW1(0, 0);
 }
+
+#if defined(CONFIG_R5_221)
+/* Pre-shoot helper: press/release SW2 while a real half-press owns SW1.
+ *
+ * The normal SW2() path requires sw12_held == SW12_SW1, because ML normally
+ * owns both edges.  Pre-shoot starts from the user's real SW1, so there is
+ * no ML-owned SW1 to record.  This helper only injects the SW2 edge, after
+ * checking that the MPU has really set SW1 and that no other ML switch
+ * press owns the path.  It never records a synthetic SW1 and never emits a
+ * SW1 edge. */
+int r5_preshoot_sw2_on(void)
+{
+    if (!sw12_sem)
+        return 0;
+
+    take_semaphore(sw12_sem, 0);
+    int ok = 0;
+    uint32_t cc = sw12_cc(1);
+    if (cc && !sw12_held
+        && sw12_byte(cc, CC_SW1_BYTE) == 1
+        && sw12_byte(cc, CC_SW2_BYTE) == 0
+        && !((MEM(cc + CC_SW_EVENTS_PEND) | MEM(cc + CC_SW_EVENTS_WORK)) & CC_SW_EVENT_MASK)
+        && !MEM(CC_SELF_RELEASE_CB))
+    {
+        CC_SW2_CBR(1);
+        ok = 1;
+    }
+    give_semaphore(sw12_sem);
+    return ok;
+}
+
+void r5_preshoot_sw2_off(void)
+{
+    if (!sw12_sem)
+        return;
+
+    take_semaphore(sw12_sem, 0);
+    uint32_t cc = sw12_cc(0);
+    if (cc && !sw12_held && sw12_byte(cc, CC_SW2_BYTE))
+    {
+        CC_SW2_CBR(0);
+    }
+    give_semaphore(sw12_sem);
+}
+#endif
 #endif
 
 #if defined(CONFIG_R5_221)

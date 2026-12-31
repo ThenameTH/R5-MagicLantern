@@ -35,6 +35,11 @@
 #include <boot-hack.h>
 #include <menu.h>
 
+#ifdef FEATURE_R5_PRESHOOT
+/* Physical full-press marker for the card-based pre-shoot. */
+void r5_preshoot_gui_event(int event);
+#endif
+
 /**
  * Supported cameras [E] Means it's enabled
  * [E] 1100D: counter_0x0c <-> msg_queue_0x30
@@ -157,6 +162,9 @@ void ml_gui_main_task()
 
             if (event->type == 0)
             {
+#ifdef FEATURE_R5_PRESHOOT
+                r5_preshoot_gui_event(event->param);
+#endif
                 if (handle_buttons(event) == 0) { // ML button/event handler
                     continue;
                 }

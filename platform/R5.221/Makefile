@@ -24,6 +24,7 @@ ML_SRC_EXTRA_OBJS += $(BUILD_DIR)/ui_draw.o
 ML_SRC_EXTRA_OBJS += $(BUILD_DIR)/lut_shelf.o
 ML_SRC_EXTRA_OBJS += $(BUILD_DIR)/shutter_sound.o
 ML_SRC_EXTRA_OBJS += $(BUILD_DIR)/r5diag.o
+ML_SRC_EXTRA_OBJS += $(BUILD_DIR)/r5_preshoot.o
 
 # short in-camera help for this camera
 ML_HELP_DIR = $(TOP_DIR)/platform/R5.221/doc
