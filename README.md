@@ -4,6 +4,8 @@ Experimental Magic Lantern build for the original **Canon EOS R5** on **firmware
 
 > **Revision 2 (2026-12-30):** fixes focus stacking when a CFexpress card is inserted (previous r1 could report Err70 or freeze before the first frame), removes the diagnostic log file (`R5DIAG.TXT`) and removes the `R5 Focus Step Test` development menu. See [Release notes r2](docs/r5/RELEASE-NOTES-2026-12-30-r2.md).
 
+> **UI release v2 (2026-12-31):** adds the Obsidian Amber (A) menu theme and matching LUT Shelf, plus automatic power-on restore of the active LUT. User-tested on an R5 running 2.2.1. See [UI release notes](docs/r5/RELEASE-NOTES-2026-12-31-UI-OBSIDIAN.md) and [downloads](https://github.com/ThenameTH/R5-MagicLantern/releases/tag/r5-ui-obsidian-a-20261231-v2).
+
 > Unofficial and experimental. Not affiliated with Canon. Use only on an original EOS R5 running firmware 2.2.1. This software can hang the camera or trigger an error; keep a recovery card and back up your data.
 
 > **BootDisk is mandatory.** The camera's persistent **BootDisk** setting must already be enabled before this build can start. SD-card markers (`EOS_DEVELOP` / `BOOTDISK`) and `AUTOEXEC.BIN` cannot bypass a disabled BootDisk. The card-marker injector only repairs the SD card; it does not enable BootDisk. See [BootDisk and the boot card](docs/r5/BOOTDISK.md) and the [boot flowchart](docs/r5/r5-boot-flowchart.png).
@@ -11,7 +13,7 @@ Experimental Magic Lantern build for the original **Canon EOS R5** on **firmware
 ## Status
 
 - **Target:** original EOS R5, Canon firmware **2.2.1 only**.
-- **Camera validation:** the LUT Shelf path and the 2026-12-30 feature pack were tested on an R5 2.2.1 within the scopes documented in [Feature pack](docs/r5/FEATURE-PACK.md). The broader build is experimental.
+- **Camera validation:** the LUT Shelf path and the 2026-12-30 feature pack were tested on an R5 2.2.1 within the scopes documented in [Feature pack](docs/r5/FEATURE-PACK.md). The Obsidian Amber UI v2 was user-tested on an R5 2.2.1 on 2026-12-31. The broader build is experimental.
 - **Scope:** main firmware for R5.221. R6-only high-level features are disabled, and optional modules are not part of this build.
 - **Not included:** Canon firmware/ROM dumps, BootDisk enable/disable tools for the camera, or third-party LUT blobs. The separate boot-marker injector only repairs the SD-card markers.
 
@@ -43,7 +45,8 @@ Card-based pre-shoot for the original R5. With **Shoot → R5 Pre-shoot** enable
   - **LUT 胶片库** — full-screen card browser with touch and button navigation, category shelves, and film-canister art.
   - **恢复 Canon 标准色彩** — leave the custom LUT and return to Canon Standard.
   - Applies through Canon's **UserDef1** custom Picture Style slot. Built-in Picture Styles are not overwritten.
-- **Menu UI:** dark graphite theme, Chinese localization, touch navigation, and larger UI typography.
+  - **Automatic restore** — the active LUT is re-applied after power-on using `R5LUTS/ACTIVE.TXT`; choosing **恢复 Canon 标准色彩** clears the saved selection.
+- **Menu UI:** Obsidian Amber (A) theme (warm graphite chrome, amber accents, larger touch rows and an ON/OFF switch on action rows), Chinese localization and touch navigation.
 - **R5.221 platform port** using R5-specific function addresses and boot/menu data paths.
 
 The LUT Shelf reads the user's own `R5LUTS` library. See [LUT Shelf](docs/r5/LUT-SHELF.md) for the card layout and limits.
@@ -97,6 +100,7 @@ See [Building](docs/r5/BUILDING.md) for details and packaging notes.
 - [Boot flowchart image](docs/r5/r5-boot-flowchart.png)
 - [Feature pack (2026-12-30)](docs/r5/FEATURE-PACK.md)
 - [R5 Pre-Shoot (v0.4.4)](docs/r5/PRESHOOT.md)
+- [UI release notes — Obsidian Amber v2 (2026-12-31)](docs/r5/RELEASE-NOTES-2026-12-31-UI-OBSIDIAN.md)
 - [R5 Pre-Shoot release notes (2026-12-31)](docs/r5/RELEASE-NOTES-2026-12-31-PRESHOOT.md)
 - [Release notes r2 (2026-12-30)](docs/r5/RELEASE-NOTES-2026-12-30-r2.md)
 - [Release notes r1 (2026-12-30)](docs/r5/RELEASE-NOTES-2026-12-30.md)
