@@ -15,6 +15,7 @@
 
 #include "dryos.h"
 #include "fio-ml.h"
+#include "lens.h"
 #include "lut_shelf.h"
 #include "mem.h"
 #include "menu.h"
@@ -96,42 +97,64 @@ static void r5diag_hb_task(void * unused)
     r5diag_log("=== r5diag boot: %s / %s / %s ===",
                build_version, build_id, build_date);
 
-    int last_lv = -1, last_gui = -1, last_disp = -1, last_menu = -1;
-    int last_draw = -1, last_shoot = -1, last_lut = -1, last_lut_open = -1;
+    int last_lv = -1, last_gui = -1, last_gmode = -1, last_disp = -1;
+    int last_menu = -1, last_draw = -1, last_shoot = -1, last_lowres = -1;
+    int last_lvdm = -1, last_lvraw = -1, last_apoff = -1, last_idle = -1;
+    int last_lut = -1, last_lut_open = -1;
     uint32_t last_hb = 0;
 
     TASK_LOOP
     {
         int now_lv = lv;
         int now_gui = gui_state;
+        int now_gmode = CURRENT_GUI_MODE;
         int now_disp = DISPLAY_IS_ON ? 1 : 0;
         int now_menu = gui_menu_shown() ? 1 : 0;
         int now_draw = get_global_draw();
         int now_shoot = shooting_mode;
+        int now_lowres = LV_LOW_RES_SETTING;
+        int now_lvdm = lv_disp_mode;
+        int now_lvraw = LV_OVERLAYS_MODE;
+        int now_apoff = auto_power_off_time;
+        int now_job = job_state_ready_to_take_pic();
+        int now_idle = liveview_display_idle();
         int now_lut = lut_shelf_loaded_id();
         int now_lut_open = lut_shelf_is_open() ? 1 : 0;
         uint32_t now = get_ms_clock();
 
         int changed = now_lv != last_lv || now_gui != last_gui
+                   || now_gmode != last_gmode
                    || now_disp != last_disp || now_menu != last_menu
                    || now_draw != last_draw || now_shoot != last_shoot
+                   || now_lowres != last_lowres || now_lvdm != last_lvdm
+                   || now_lvraw != last_lvraw || now_apoff != last_apoff
+                   || now_idle != last_idle
                    || now_lut != last_lut || now_lut_open != last_lut_open;
 
         if (changed || !last_hb || (int)(now - last_hb) >= R5DIAG_HEARTBEAT_MS)
         {
             last_hb = now;
             r5diag_log("hb%s: mem=%d alloc=%d tasks=%d lv=%d gui=%d disp=%d "
-                       "menu=%d draw=%d shoot=%d lut=%d lutopen=%d",
+                       "menu=%d draw=%d shoot=%d lowres=%d lvdm=%d lvraw=%d "
+                       "gmode=%d apoff=%d job=%d idle=%d lut=%d lutopen=%d",
                        changed ? " chg" : "",
                        GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(),
                        task_count(), now_lv, now_gui, now_disp, now_menu,
-                       now_draw, now_shoot, now_lut, now_lut_open);
+                       now_draw, now_shoot, now_lowres, now_lvdm, now_lvraw,
+                       now_gmode, now_apoff, now_job, now_idle,
+                       now_lut, now_lut_open);
             last_lv = now_lv;
             last_gui = now_gui;
+            last_gmode = now_gmode;
             last_disp = now_disp;
             last_menu = now_menu;
             last_draw = now_draw;
             last_shoot = now_shoot;
+            last_lowres = now_lowres;
+            last_lvdm = now_lvdm;
+            last_lvraw = now_lvraw;
+            last_apoff = now_apoff;
+            last_idle = now_idle;
             last_lut = now_lut;
             last_lut_open = now_lut_open;
         }
