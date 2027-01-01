@@ -114,7 +114,7 @@ Not supported / not validated:
 
 ## Diagnostic logging
 
-Diagnostic file logging has been removed in this release. The firmware does not create or write `ML/LOGS/R5DIAG.TXT`. If you report a problem, describe the camera mode, lens, AF settings and exact menu settings you used; no diagnostic log file will be produced.
+Diagnostic file logging was removed in the 2026-12-30 r2 feature-pack build, so that build does not create `ML/LOGS/R5DIAG.TXT`. The later 2027-01-01 UI v3 build adds an optional runtime logger, off by default, under **ML menu → Debug → R5 诊断日志**; see the [UI v3 release notes](RELEASE-NOTES-2027-01-01-UI-V3-IDLE-FREEZE.md). For a problem on the current UI v3 build, describe the camera mode, lens, AF settings and exact menu settings used; enable the diagnostic switch first if you want a log.
 
 New feature menu names may appear in English even when the Chinese UI is active: `Advanced Bracket`, `Bulb Timer`, `Focus Stacking`.
 

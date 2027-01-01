@@ -64,6 +64,8 @@ The feature-pack build uses the same card layout and needs no extra card assets:
 
 Revision 2 fixes focus stacking when a CFexpress card is inserted and removes diagnostic file logging: the release firmware does not create `ML/LOGS/R5DIAG.TXT`. If you installed an earlier feature-pack build, simply replace `AUTOEXEC.BIN` and `ML/modules/R5_221.sym` with the r2 files.
 
+The later 2027-01-01 UI v3 build adds an optional runtime diagnostic logger under **ML menu → Debug → R5 诊断日志**. It is off by default; when enabled it writes `ML/LOGS/R5DIAG.TXT`. See the [UI v3 release notes](RELEASE-NOTES-2027-01-01-UI-V3-IDLE-FREEZE.md). The r2 behavior above still applies to the 2026-12-30 r2 build.
+
 Before using them:
 
 - **Focus stacking:** in the Canon menu open **Customize Buttons** and assign the shutter button half-press to **Metering only** (not "Metering and AF start"). ML cannot move AF off the shutter button on R5. Also use an AF lens in One-Shot AF, turn **Continuous AF** off, set **single-shot drive**, and turn HDR bracketing off.
