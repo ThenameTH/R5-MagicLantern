@@ -284,6 +284,17 @@ extern volatile uint32_t winsys_state[];
 static volatile int ximr_pending = 0;       /* posted to CtrlSrv, not run yet */
 static volatile uint32_t ximr_posted = 0;   /* since when (get_ms_clock) */
 
+#ifdef FEATURE_R5_DIAG_LOG
+/* Read by the R5 diagnostic heartbeat; incremented only in CtrlSrv or in the
+ * redraw task, so a debug build can tell whether the old call window was hit. */
+volatile unsigned int r5_ximr_done_count;
+volatile unsigned int r5_ximr_block_deferred_count;
+volatile unsigned int r5_ximr_block_refresh_off_count;
+volatile unsigned int r5_ximr_block_osdvram_count;
+volatile unsigned int r5_ximr_sem_timeout_count;
+volatile unsigned int r5_ximr_timer_fail_count;
+#endif
+
 static int canon_refresh_off(void)
 {
     /* +8 transfer deferred, +0x10 physical refresh off */
@@ -306,13 +317,29 @@ static void ximr_ctrlsrv_cbr(int unused, void *arg)
         return;
     }
 
-    if (canon_refresh_off() || take_semaphore(winsys_sem, 20) != 0)
+    int canon_off = canon_refresh_off();
+    int sem_fail = 0;
+    if (!canon_off)
+        sem_fail = take_semaphore(winsys_sem, 20) != 0;
+
+    if (canon_off || sem_fail)
     {
+#ifdef FEATURE_R5_DIAG_LOG
+        if (winsys_state[2]) r5_ximr_block_deferred_count++;
+        if (winsys_state[4]) r5_ximr_block_refresh_off_count++;
+        if (GUILOCK_PREPARING_OSD_VRAM) r5_ximr_block_osdvram_count++;
+        if (sem_fail) r5_ximr_sem_timeout_count++;
+#endif
         /* Canon is switching: ask again in 20 ms, for at most 1 s */
-        if (tries < 50 &&
-            !(CtrlSrv_SetTimerAfter(20, ximr_ctrlsrv_cbr, ximr_ctrlsrv_cbr, (void *)(tries + 1)) & 1))
+        if (tries < 50)
         {
-            return;
+            int failed = CtrlSrv_SetTimerAfter(20, ximr_ctrlsrv_cbr,
+                                               ximr_ctrlsrv_cbr, (void *)(tries + 1)) & 1;
+#ifdef FEATURE_R5_DIAG_LOG
+            if (failed) r5_ximr_timer_fail_count++;
+#endif
+            if (!failed)
+                return;
         }
         ximr_pending = 0;
         ml_refresh_display_needed = 1;  /* redraw_task posts it again */
@@ -323,6 +350,9 @@ static void ximr_ctrlsrv_cbr(int unused, void *arg)
     compositor_layer_follow(1);
     #endif
     XimrExe((void *)XIMR_CONTEXT);
+#ifdef FEATURE_R5_DIAG_LOG
+    r5_ximr_done_count++;
+#endif
     give_semaphore(winsys_sem);
     ximr_pending = 0;
 }
@@ -463,6 +493,9 @@ void refresh_yuv_from_rgb(void)
     ximr_pending = 1;
     if (CtrlSrv_SetTimerAfter(10, ximr_ctrlsrv_cbr, ximr_ctrlsrv_cbr, 0) & 1)
     {
+#ifdef FEATURE_R5_DIAG_LOG
+        r5_ximr_timer_fail_count++;
+#endif
         // no free CtrlSrv timer (or CtrlSrv not up): redraw_task retries
         ximr_pending = 0;
         ml_refresh_display_needed = 1;

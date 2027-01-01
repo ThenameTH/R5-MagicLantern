@@ -33,6 +33,15 @@
 #define R5DIAG_MAX_LINES    20000u
 #define R5DIAG_HEARTBEAT_MS 10000
 
+#ifdef CONFIG_XIMR_IN_CTRLSRV
+extern volatile unsigned int r5_ximr_done_count;
+extern volatile unsigned int r5_ximr_block_deferred_count;
+extern volatile unsigned int r5_ximr_block_refresh_off_count;
+extern volatile unsigned int r5_ximr_block_osdvram_count;
+extern volatile unsigned int r5_ximr_sem_timeout_count;
+extern volatile unsigned int r5_ximr_timer_fail_count;
+#endif
+
 static volatile int r5diag_busy;
 static volatile unsigned int r5diag_lines;
 static int r5diag_checked_size;
@@ -102,6 +111,11 @@ static void r5diag_hb_task(void * unused)
     int last_lvdm = -1, last_lvraw = -1, last_apoff = -1, last_idle = -1;
     int last_lut = -1, last_lut_open = -1;
     uint32_t last_hb = 0;
+#ifdef CONFIG_XIMR_IN_CTRLSRV
+    unsigned int last_x_defer = 0, last_x_off = 0;
+    unsigned int last_x_osd = 0, last_x_sem = 0, last_x_fail = 0;
+    int ximr_seen = 0;
+#endif
 
     TASK_LOOP
     {
@@ -121,6 +135,34 @@ static void r5diag_hb_task(void * unused)
         int now_lut = lut_shelf_loaded_id();
         int now_lut_open = lut_shelf_is_open() ? 1 : 0;
         uint32_t now = get_ms_clock();
+
+#ifdef CONFIG_XIMR_IN_CTRLSRV
+        unsigned int x_done = r5_ximr_done_count;
+        unsigned int x_defer = r5_ximr_block_deferred_count;
+        unsigned int x_off = r5_ximr_block_refresh_off_count;
+        unsigned int x_osd = r5_ximr_block_osdvram_count;
+        unsigned int x_sem = r5_ximr_sem_timeout_count;
+        unsigned int x_fail = r5_ximr_timer_fail_count;
+        int x_changed = x_defer != last_x_defer || x_off != last_x_off
+                     || x_osd != last_x_osd || x_sem != last_x_sem
+                     || x_fail != last_x_fail;
+        if (x_changed)
+        {
+            r5diag_log("ximr: done=%u defer=%u off=%u osd=%u sem=%u timerfail=%u",
+                       x_done, x_defer, x_off, x_osd, x_sem, x_fail);
+            last_x_defer = x_defer;
+            last_x_off = x_off;
+            last_x_osd = x_osd;
+            last_x_sem = x_sem;
+            last_x_fail = x_fail;
+            ximr_seen = 1;
+        }
+        else if (!ximr_seen && x_done)
+        {
+            r5diag_log("ximr: ctrlsrv path active (done=%u)", x_done);
+            ximr_seen = 1;
+        }
+#endif
 
         int changed = now_lv != last_lv || now_gui != last_gui
                    || now_gmode != last_gmode
