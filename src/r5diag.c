@@ -1,11 +1,148 @@
-/* Diagnostic file logging removed from the release build.
+/* R5 persisted diagnostics.
  *
- * The former R5DIAG.TXT logger wrote to the card on every diagnostic line.
- * Release firmware compiles all r5diag_log() calls out via src/r5diag.h; this
- * stub is kept only so a stray reference would still link, without touching
- * the card or any filesystem state. */
+ * Release builds use the no-op stub at the bottom and never touch the card.
+ * A diagnostic build defines FEATURE_R5_DIAG_LOG: every r5diag_log() call is
+ * appended to ML/LOGS/R5DIAG.TXT and a low-rate task records a heartbeat with
+ * the free memory, task count and relevant camera/GUI state.  Each line is
+ * flushed by closing the file, so a later hang or battery pull keeps the
+ * output written before it.
+ */
 
 #include "r5diag.h"
+#include "config-defines.h"   /* platform features, incl. FEATURE_R5_DIAG_LOG */
+
+#ifdef FEATURE_R5_DIAG_LOG
+
+#include "dryos.h"
+#include "fio-ml.h"
+#include "lut_shelf.h"
+#include "mem.h"
+#include "menu.h"
+#include "propvalues.h"
+#include "tasks.h"
+#include "version.h"
+#include "zebra.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#define R5DIAG_FILE         "ML/LOGS/R5DIAG.TXT"
+#define R5DIAG_MAX_FILE     (2u * 1024u * 1024u)
+#define R5DIAG_MAX_LINES    20000u
+#define R5DIAG_HEARTBEAT_MS 10000
+
+static volatile int r5diag_busy;
+static volatile unsigned int r5diag_lines;
+static int r5diag_checked_size;
+
+#undef r5diag_log
+void r5diag_log(const char * fmt, ...)
+{
+    /* Logging from a callback must not run concurrently with logging from a
+     * preempted task.  Dropping one line is preferable to corrupting a file
+     * operation.  The RAM counter also bounds one boot's output. */
+    uint32_t old = cli();
+    if (r5diag_busy || r5diag_lines >= R5DIAG_MAX_LINES)
+    {
+        sei(old);
+        return;
+    }
+    r5diag_busy = 1;
+    r5diag_lines++;
+    sei(old);
+
+    if (!r5diag_checked_size)
+    {
+        r5diag_checked_size = 1;
+        uint32_t size = 0;
+        if (FIO_GetFileSize(R5DIAG_FILE, &size) == 0 && size > R5DIAG_MAX_FILE)
+            FIO_RemoveFile(R5DIAG_FILE);
+    }
+
+    char text[256];
+    int ms = get_ms_clock();
+    int n = snprintf(text, sizeof(text), "%d ms ", ms);
+    if (n < 0) n = 0;
+    if (n > (int) sizeof(text) - 1) n = (int) sizeof(text) - 1;
+
+    va_list ap;
+    va_start(ap, fmt);
+    int m = vsnprintf(text + n, sizeof(text) - (size_t)n, fmt, ap);
+    va_end(ap);
+    if (m < 0) m = 0;
+    if (n + m > (int) sizeof(text) - 2) m = (int) sizeof(text) - 2 - n;
+    text[n + m] = '\n';
+    text[n + m + 1] = 0;
+
+    FILE * f = FIO_CreateFileOrAppend(R5DIAG_FILE);
+    if (f)
+    {
+        FIO_WriteFile(f, text, (size_t)(n + m + 1));
+        FIO_CloseFile(f);
+    }
+
+    old = cli();
+    r5diag_busy = 0;
+    sei(old);
+}
+
+/* Low-rate liveness and memory record.  State changes are written immediately;
+ * otherwise the current state is written once every 10 seconds. */
+static void r5diag_hb_task(void * unused)
+{
+    (void) unused;
+    msleep(2000);
+    r5diag_log("=== r5diag boot: %s / %s / %s ===",
+               build_version, build_id, build_date);
+
+    int last_lv = -1, last_gui = -1, last_disp = -1, last_menu = -1;
+    int last_draw = -1, last_shoot = -1, last_lut = -1, last_lut_open = -1;
+    uint32_t last_hb = 0;
+
+    TASK_LOOP
+    {
+        int now_lv = lv;
+        int now_gui = gui_state;
+        int now_disp = DISPLAY_IS_ON ? 1 : 0;
+        int now_menu = gui_menu_shown() ? 1 : 0;
+        int now_draw = get_global_draw();
+        int now_shoot = shooting_mode;
+        int now_lut = lut_shelf_loaded_id();
+        int now_lut_open = lut_shelf_is_open() ? 1 : 0;
+        uint32_t now = get_ms_clock();
+
+        int changed = now_lv != last_lv || now_gui != last_gui
+                   || now_disp != last_disp || now_menu != last_menu
+                   || now_draw != last_draw || now_shoot != last_shoot
+                   || now_lut != last_lut || now_lut_open != last_lut_open;
+
+        if (changed || !last_hb || (int)(now - last_hb) >= R5DIAG_HEARTBEAT_MS)
+        {
+            last_hb = now;
+            r5diag_log("hb%s: mem=%d alloc=%d tasks=%d lv=%d gui=%d disp=%d "
+                       "menu=%d draw=%d shoot=%d lut=%d lutopen=%d",
+                       changed ? " chg" : "",
+                       GetFreeMemForMalloc(), GetFreeMemForAllocateMemory(),
+                       task_count(), now_lv, now_gui, now_disp, now_menu,
+                       now_draw, now_shoot, now_lut, now_lut_open);
+            last_lv = now_lv;
+            last_gui = now_gui;
+            last_disp = now_disp;
+            last_menu = now_menu;
+            last_draw = now_draw;
+            last_shoot = now_shoot;
+            last_lut = now_lut;
+            last_lut_open = now_lut_open;
+        }
+        msleep(500);
+    }
+}
+
+TASK_CREATE("r5diag_hb", r5diag_hb_task, 0, 0x1f, 0x1000);
+
+#else
+
 #include <stddef.h>
 
 #undef r5diag_log
@@ -13,3 +150,5 @@ void r5diag_log(const char * fmt, ...)
 {
     (void) fmt;
 }
+
+#endif

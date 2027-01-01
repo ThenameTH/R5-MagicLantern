@@ -106,6 +106,15 @@
  * macro only for a debugging build. */
 // #define FEATURE_R5_PRESHOT_LOG
 
+/* Temporary idle-freeze diagnostics.  Both are OFF in release builds.
+ * FEATURE_R5_DIAG_LOG restores the per-line ML/LOGS/R5DIAG.TXT logger and
+ * adds an uptime/memory/state heartbeat.  CONFIG_FREEZE_LOG writes a task and
+ * stack dump after the Canon GUI stops answering for 8 seconds. */
+#define FEATURE_R5_DIAG_LOG
+#define CONFIG_FREEZE_LOG
+/* Smaller RAM buffer for the R5 diagnostic freeze dump (default is 8 KiB). */
+#define FRZ_BUF_SIZE 1024
+
 #undef CONFIG_CRASH_LOG
 #undef CONFIG_PROP_REQUEST_CHANGE
 #undef CONFIG_AUTOBACKUP_ROM

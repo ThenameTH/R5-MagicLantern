@@ -1070,7 +1070,12 @@ int freeze_log_test(int ms)
     return CtrlSrv_SetTimerAfter(10, frz_stall_cbr, frz_stall_cbr, (void *) ms);
 }
 
-static char frz_buf[8192];
+/* The R5 has only a narrow BSS budget left; its diagnostic build can lower
+ * this without changing the dump format. */
+#ifndef FRZ_BUF_SIZE
+#define FRZ_BUF_SIZE 8192
+#endif
+static char frz_buf[FRZ_BUF_SIZE];
 static int frz_len;
 static FILE * frz_file;
 

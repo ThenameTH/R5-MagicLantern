@@ -17,6 +17,9 @@
 #define CONFIG_TASK_STRUCT_V2_SMP
 #define CONFIG_TASK_ATTR_STRUCT_V5
 
+/* Diagnostic logs (R5DIAG/freeze dump) live with the other ML logs. */
+#define CONFIG_CRASH_LOG_DIR "ML/LOGS/"
+
 /* Track LiveView state from PROP_LV_ACTION (foundation for LV features). */
 #define CONFIG_LIVEVIEW
 
