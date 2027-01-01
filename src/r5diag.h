@@ -7,4 +7,10 @@
  * the low-rate memory/state heartbeat.  The signature is unchanged either way. */
 void r5diag_log(const char * fmt, ...);
 
+#ifdef FEATURE_R5_DIAG_LOG
+/* Runtime menu switch: logging, heartbeat and freeze dumps are active only
+ * while this returns non-zero (config key "r5diag.log", default off). */
+int r5diag_is_enabled(void);
+#endif
+
 #endif

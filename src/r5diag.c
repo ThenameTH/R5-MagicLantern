@@ -13,6 +13,7 @@
 
 #ifdef FEATURE_R5_DIAG_LOG
 
+#include "config.h"
 #include "dryos.h"
 #include "fio-ml.h"
 #include "lens.h"
@@ -33,6 +34,10 @@
 #define R5DIAG_MAX_LINES    20000u
 #define R5DIAG_HEARTBEAT_MS 10000
 
+/* Runtime switch in Debug > R5 diagnostic log.  Off by default: no card
+ * writes and no heartbeat/freeze-dump activity until enabled. */
+static CONFIG_INT("r5diag.log", r5diag_enabled, 0);
+
 #ifdef CONFIG_XIMR_IN_CTRLSRV
 extern volatile unsigned int r5_ximr_done_count;
 extern volatile unsigned int r5_ximr_block_deferred_count;
@@ -46,9 +51,17 @@ static volatile int r5diag_busy;
 static volatile unsigned int r5diag_lines;
 static int r5diag_checked_size;
 
+int r5diag_is_enabled(void)
+{
+    return r5diag_enabled;
+}
+
 #undef r5diag_log
 void r5diag_log(const char * fmt, ...)
 {
+    if (!r5diag_enabled)
+        return;
+
     /* Logging from a callback must not run concurrently with logging from a
      * preempted task.  Dropping one line is preferable to corrupting a file
      * operation.  The RAM counter also bounds one boot's output. */
@@ -102,9 +115,6 @@ void r5diag_log(const char * fmt, ...)
 static void r5diag_hb_task(void * unused)
 {
     (void) unused;
-    msleep(2000);
-    r5diag_log("=== r5diag boot: %s / %s / %s ===",
-               build_version, build_id, build_date);
 
     int last_lv = -1, last_gui = -1, last_gmode = -1, last_disp = -1;
     int last_menu = -1, last_draw = -1, last_shoot = -1, last_lowres = -1;
@@ -116,9 +126,28 @@ static void r5diag_hb_task(void * unused)
     unsigned int last_x_osd = 0, last_x_sem = 0, last_x_fail = 0;
     int ximr_seen = 0;
 #endif
+    int was_enabled = 0;
 
     TASK_LOOP
     {
+        if (!r5diag_enabled)
+        {
+            was_enabled = 0;
+            last_lv = last_gui = last_gmode = last_disp = -1;
+            last_menu = last_draw = last_shoot = last_lowres = -1;
+            last_lvdm = last_lvraw = last_apoff = last_idle = -1;
+            last_lut = last_lut_open = -1;
+            last_hb = 0;
+            msleep(500);
+            continue;
+        }
+        if (!was_enabled)
+        {
+            was_enabled = 1;
+            r5diag_log("=== r5diag enabled: %s / %s / %s ===",
+                       build_version, build_id, build_date);
+        }
+
         int now_lv = lv;
         int now_gui = gui_state;
         int now_gmode = CURRENT_GUI_MODE;
@@ -148,8 +177,9 @@ static void r5diag_hb_task(void * unused)
                      || x_fail != last_x_fail;
         if (x_changed)
         {
-            r5diag_log("ximr: done=%u defer=%u off=%u osd=%u sem=%u timerfail=%u",
-                       x_done, x_defer, x_off, x_osd, x_sem, x_fail);
+            r5diag_log("ximr: done=%d defer=%d off=%d osd=%d sem=%d timerfail=%d",
+                       (int) x_done, (int) x_defer, (int) x_off, (int) x_osd,
+                       (int) x_sem, (int) x_fail);
             last_x_defer = x_defer;
             last_x_off = x_off;
             last_x_osd = x_osd;
@@ -159,7 +189,7 @@ static void r5diag_hb_task(void * unused)
         }
         else if (!ximr_seen && x_done)
         {
-            r5diag_log("ximr: ctrlsrv path active (done=%u)", x_done);
+            r5diag_log("ximr: ctrlsrv path active (done=%d)", (int) x_done);
             ximr_seen = 1;
         }
 #endif
@@ -205,6 +235,24 @@ static void r5diag_hb_task(void * unused)
 }
 
 TASK_CREATE("r5diag_hb", r5diag_hb_task, 0, 0x1f, 0x1000);
+
+static struct menu_entry r5diag_menus[] = {
+    {
+        .name = "R5 诊断日志",
+        .priv = &r5diag_enabled,
+        .max = 1,
+        .help = "写入 R5 诊断日志；能复现卡死时打开。",
+        .help2 = "默认关闭；日志写到 ML/LOGS。",
+    },
+};
+
+static void r5diag_menu_init(void * unused)
+{
+    (void) unused;
+    menu_add("Debug", r5diag_menus, COUNT(r5diag_menus));
+}
+
+INIT_FUNC("r5diag", r5diag_menu_init);
 
 #else
 

@@ -1044,6 +1044,10 @@ static void crash_log_step()
 #define FRZ_MS      8000
 #define FRZ_WORDS   128     /* stack words per task */
 
+#ifdef FEATURE_R5_DIAG_LOG
+extern int r5diag_is_enabled(void);
+#endif
+
 extern int CtrlSrv_SetTimerAfter(int delay_ms, void (*cbr)(int, void *), void (*overrun_cbr)(int, void *), void *arg);
 extern struct semaphore * winsys_sem;
 extern unsigned int task_max;
@@ -1215,6 +1219,20 @@ static void freeze_log_task(void * unused)
         msleep(250);
         if (ml_shutdown_requested) break;
         uint32_t now = get_ms_clock();
+
+#ifdef FEATURE_R5_DIAG_LOG
+        if (!r5diag_is_enabled())
+        {
+            /* The menu switch also controls the freeze watchdog: while it is
+             * off, do not post CtrlSrv timers or write FREEZE files. */
+            frz_pending = 0;
+            frz_beat = 0;
+            frz_posted = now;
+            saved = 0;
+            stuck = 0;
+            continue;
+        }
+#endif
 
         if (!DISPLAY_IS_ON)
         {
