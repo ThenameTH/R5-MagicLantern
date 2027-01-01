@@ -16,7 +16,8 @@
  * XimrExe from its own task while Canon was rebuilding its Ximr contexts or
  * had display refresh deferred/off.  R5.221 uses the same XCM layer, so use
  * the same CtrlSrv dispatch: ML's transfer then runs serialized with Canon's
- * and is retried while Canon's refresh is off. */
+ * and is retried while Canon's refresh is off.  R5 has no verified GUILock
+ * PreparingOSDVram state, so bmp.c's R6 GUILock check is left out. */
 #define CONFIG_XIMR_IN_CTRLSRV
 
 #define FEATURE_DONT_CLICK_ME

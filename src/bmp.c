@@ -327,7 +327,9 @@ static void ximr_ctrlsrv_cbr(int unused, void *arg)
 #ifdef FEATURE_R5_DIAG_LOG
         if (winsys_state[2]) r5_ximr_block_deferred_count++;
         if (winsys_state[4]) r5_ximr_block_refresh_off_count++;
+#ifdef GUILOCK_PREPARING_OSD_VRAM
         if (GUILOCK_PREPARING_OSD_VRAM) r5_ximr_block_osdvram_count++;
+#endif
         if (sem_fail) r5_ximr_sem_timeout_count++;
 #endif
         /* Canon is switching: ask again in 20 ms, for at most 1 s */

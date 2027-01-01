@@ -778,11 +778,12 @@ extern int winsys_bmp_dirty_bit_neg;
 // surfaces (setter 0xE0235BBE, never called; 0 on the camera)
 #define RENDERER_2X_FLAG (*(volatile uint32_t *)(0x183C4 + 0x30))
 
-// CONFIG_XIMR_IN_CTRLSRV (src/bmp.c): Canon's GUILock "PreparingOSDVram"
-// state, 1 from GUILock_BeginPreparingOSDVram (0xE0783D06) to
-// GUILock_EndPreparingOSDVram (0xE0783D52) during an LCD <-> EVF switch;
-// setter 0xE0783388, getter 0xE078334A (byte at 0xF044 - 0x80 + 3).
-#define GUILOCK_PREPARING_OSD_VRAM (*(volatile int8_t *)(0xF044 - 0x80 + 3))
+// CONFIG_XIMR_IN_CTRLSRV (src/bmp.c): the R6 GUILock "PreparingOSDVram"
+// address (0xF044 - 0x80 + 3) reads continuously non-zero on R5 2.2.1, so
+// using it blocks every Ximr refresh.  It is not a validated R5 GUILock
+// state.  The R5 CtrlSrv refresh instead relies on the winsys_state
+// deferred/off checks and serialization with Canon's own XimrExe.
+// #define GUILOCK_PREPARING_OSD_VRAM (*(volatile int8_t *)(0xF044 - 0x80 + 3))
 
 /*
  * R5 2.2.1 conservative baseline: these R6.190-only optional helpers have no
